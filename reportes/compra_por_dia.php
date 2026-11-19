@@ -242,13 +242,15 @@ function recalcula_almacen_categoria($link, $id_sucursal, $id_categoria, $cantid
                                             $estatus = "C";
                                             $importec = 0;
                                             $importev = 0;
+                                            $class_suma = 'no-sumar';
                                         } else {
                                             $estatus = "N";
                                             $importec = $rowc['importec'];
                                             $importev = $rowc['importev'];
+                                            $class_suma = '';
                                         }
                                         echo '
-                                    <tr id="fila' . $renglon . '">
+                                    <tr id="fila' . $renglon . '" class="' . $class_suma . '">
                                         <td>' . $rowc['id_compra'] . '</td>
                                         <td>' . $rowc['fecha_ingreso'] . '</td>
                                         <td>' . $rowc['hora_ingreso'] . '</td>
@@ -340,9 +342,34 @@ function recalcula_almacen_categoria($link, $id_sucursal, $id_categoria, $cantid
                                                     if (tienePermiso('ver')) {
                                                     echo '
                                                     var api = this.api();
+                                                    var columnasASumar = [8, 9];
+
+                                                    function calcularTotales(columnas) {
+                                                        var totals = columnas.map(function () { return 0; });
+
+                                                        api.rows({page: \'current\'}).every(function () {
+                                                            var rowNode = this.node();
+                                                            if ($(rowNode).hasClass(\'no-sumar\'))
+                                                                return;
+
+                                                            var rowData = this.data();
+
+                                                            columnas.forEach(function (colIndex, i) {
+                                                                var valor = rowData[colIndex];
+                                                                var num = typeof valor === \'string\' ?
+                                                                        parseFloat(valor.replace(/[^\\d.-]/g, \'\')) || 0 :
+                                                                        Number(valor) || 0;
+                                                                totals[i] += num;
+                                                            });
+                                                        });
+
+                                                        return totals;
+                                                    }
+
+                                                    var resultados = calcularTotales(columnasASumar);
                                                     $(api.column(4).footer()).html(\'Total de compra\');
-                                                    $(api.table().column(8).footer()).html(api.column(8, {page: \'current\'}).data().sum().toFixed(2));
-                                                    $(api.table().column(9).footer()).html(api.column(9, {page: \'current\'}).data().sum().toFixed(2));
+                                                    $(api.table().column(8).footer()).html(resultados[0].toFixed(2));
+                                                    $(api.table().column(9).footer()).html(resultados[1].toFixed(2));
                                                     ';
                                                     }
                                                 ?>

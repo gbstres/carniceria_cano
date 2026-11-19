@@ -904,7 +904,7 @@ function reporteMatrizFormatearGananciaNullable($value, $decimales = 2)
 
                         <p class="small no-print mt-4 mb-2">
                             <span class="badge" style="background:#f8d7da;color:#842029;">Alerta</span>
-                            La cantidad vendida por MATRIZ es mayor que la cantidad vendida por la sucursal.
+                            El importe de compra de la sucursal es mayor que el importe de ventas de matriz.
                         </p>
                         <div class="table-responsive">
                             <table id="informacion_sucursales" class="display" style="width:100%">
@@ -932,9 +932,9 @@ function reporteMatrizFormatearGananciaNullable($value, $decimales = 2)
                                     <?php foreach ($clientes as $cliente): ?>
                                         <?php
                                         $datos = $cliente['id_sucursal'] !== null ? ($datosSucursales[(int) $cliente['id_sucursal']] ?? null) : null;
-                                        $cantidadMatrizResumen = (float) ($cliente['cantidad_ventas'] ?? 0);
-                                        $cantidadSucursalResumen = (float) ($datos['cantidad_sucursal'] ?? 0);
-                                        $claseAlertaResumen = $cantidadMatrizResumen > $cantidadSucursalResumen ? 'detalle-cantidad-alerta' : '';
+                                        $ventasMatrizResumen = (float) ($cliente['ventas'] ?? 0);
+                                        $comprasSucursalResumen = (float) ($datos['compras'] ?? 0);
+                                        $claseAlertaResumen = ($datos !== null && $comprasSucursalResumen > $ventasMatrizResumen) ? 'detalle-cantidad-alerta' : '';
                                         ?>
                                         <tr class="<?php echo $claseAlertaResumen; ?>">
                                             <td><?php echo htmlspecialchars($cliente['nombre'], ENT_QUOTES, 'UTF-8'); ?></td>
@@ -980,7 +980,7 @@ function reporteMatrizFormatearGananciaNullable($value, $decimales = 2)
                             </p>
                             <p class="small no-print">
                                 <span class="badge" style="background:#f8d7da;color:#842029;">Alerta</span>
-                                La cantidad vendida por MATRIZ es mayor que la cantidad vendida por la sucursal.
+                                El importe de compra de la sucursal es mayor que el importe de ventas de matriz.
                             </p>
                             <div class="table-responsive">
                                 <table id="detalle_sucursales" class="display" style="width:100%">
@@ -1032,9 +1032,9 @@ function reporteMatrizFormatearGananciaNullable($value, $decimales = 2)
                                     <tbody>
                                         <?php foreach ($detalleRows as $detalle): ?>
                                             <?php
-                                            $cantidadMatrizDetalle = (float) ($detalle['cantidad_matriz'] ?? 0);
-                                            $cantidadSucursalDetalle = (float) ($detalle['cantidad_sucursal'] ?? 0);
-                                            $claseAlertaCantidad = $cantidadMatrizDetalle > $cantidadSucursalDetalle
+                                            $comprasSucursalDetalle = (float) ($detalle['compras'] ?? 0);
+                                            $ventasMatrizDetalle = (float) ($detalle['ventas'] ?? 0);
+                                            $claseAlertaCantidad = $comprasSucursalDetalle > $ventasMatrizDetalle
                                                 ? 'detalle-cantidad-alerta'
                                                 : '';
                                             ?>
