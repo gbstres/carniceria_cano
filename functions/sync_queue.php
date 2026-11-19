@@ -148,6 +148,18 @@ function cc_sync_get_entity_config(string $entityType): ?array
             'table' => 'cc_bitacora_stock',
             'keys' => ['id_bitacora'],
         ],
+        'bitacora_tarea' => [
+            'table' => 'cc_bitacora_tareas',
+            'keys' => ['id_tarea'],
+        ],
+        'bitacora_registro' => [
+            'table' => 'cc_bitacora_registros',
+            'keys' => ['id_registro'],
+        ],
+        'bitacora_respuesta' => [
+            'table' => 'cc_bitacora_respuestas',
+            'keys' => ['id_respuesta'],
+        ],
     ];
 
     return $map[$entityType] ?? null;

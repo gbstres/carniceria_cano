@@ -8,6 +8,7 @@ if (!isset($_SESSION["loggedin"]) || $_SESSION["loggedin"] !== true) {
     exit;
 }
 require_once "../functions/config.php";
+require_once "../functions/bitacora_helper.php";
 $id_sucursal = isset($_SESSION["id_sucursal"]) ? (int) $_SESSION["id_sucursal"] : 0;
 
 if ($id_sucursal <= 0) {
@@ -18,6 +19,16 @@ if ($id_sucursal <= 0) {
 if ((int) ($_SESSION["rol"] ?? 0) === 4) {
     header("location: ../repartidor/pedidos.php");
     exit;
+}
+
+// Validación de Bitácora de Inicio (Apertura)
+// Solo para sucursales físicas locales; para GCP no debería aplicar.
+if (!cc_es_entorno_gcp()) {
+    $fecha_hoy_apertura = date('Y-m-d');
+    if (!cc_verificar_bitacora_apertura($link, $id_sucursal, $fecha_hoy_apertura)) {
+        header("location: ../control/inicio_dia.php?bloqueado=1");
+        exit;
+    }
 }
 
 $_SESSION['carpeta'] = '';

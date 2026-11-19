@@ -55,7 +55,8 @@ if (in_array($ccHost, ['localhost', '127.0.0.1', '::1'], true)) {
                             echo '
                         <li><a class="dropdown-item" href="../mantenimientos/categorias.php">Categorías</a></li>
                         <li><a class="dropdown-item" href="../mantenimientos/homologacion_categorias.php">Homologación de categorías</a></li>
-                        <li><a class="dropdown-item" href="../mantenimientos/sucursales.php">Sucursales</a></li>';
+                        <li><a class="dropdown-item" href="../mantenimientos/sucursales.php">Sucursales</a></li>
+                        <li><a class="dropdown-item" href="../mantenimientos/tareas_bitacora.php"><i class="bi bi-card-checklist me-1"></i> Tareas de bitácora</a></li>';
                         }
                         ?>
                         <li><a class="dropdown-item" href="../mantenimientos/clientes.php">Clientes</a></li>
@@ -106,8 +107,9 @@ if (in_array($ccHost, ['localhost', '127.0.0.1', '::1'], true)) {
                         <li><a class="dropdown-item" href="../control/entradas.php">Entradas</a></li>
                         <li><a class="dropdown-item" href="../control/produccion.php"><i class="bi bi-gear-wide-connected me-1"></i> Producción / Lotes</a></li>
                         <li><a class="dropdown-item" href="../control/respaldo.php">Respaldo</a></li>
-                        <li><a class="dropdown-item" href="../control/cierre_dia.php">Cierre de día</a></li>
-                        <li><a class="dropdown-item" href="../control/inicio_dia.php">Inicio de día</a></li>
+                        <li><a class="dropdown-item" href="../control/inicio_dia.php"><i class="bi bi-sun me-1"></i> Bitácora de inicio</a></li>
+                        <li><a class="dropdown-item" href="../control/cierre_dia.php"><i class="bi bi-moon me-1"></i> Cierre de día</a></li>
+                        <li><a class="dropdown-item" href="../control/bitacoras.php"><i class="bi bi-journal-check me-1"></i> Historial de bitácoras</a></li>
                         <li><a class="dropdown-item" href="../control/reconstruir_stock.php">Reconstruir Stock</a></li>
                         <li><a class="dropdown-item" href="../control/reconstruir_cierre.php">Reconstruir Cierre</a></li>
                         <?php

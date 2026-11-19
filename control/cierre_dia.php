@@ -10,6 +10,7 @@ if (!isset($_SESSION["loggedin"]) || $_SESSION["loggedin"] !== true) {
 
 require_once "../functions/config.php";
 require_once "../functions/sync_queue.php";
+require_once "../functions/bitacora_helper.php";
 date_default_timezone_set("America/Mexico_City");
 // Define variables and initialize with empty values
 $id_sucursal = $_SESSION["id_sucursal"];
@@ -190,12 +191,66 @@ if (isset($_POST['fecha_cierre'])) {
     }
 
     if ($ejecutar_cierre) {
+        // Validación de Bitácora de Cierre
+        $tareas_cierre_val = cc_obtener_tareas_bitacora($link, (int)$id_sucursal, 'CIERRE');
+        $respuestas_cierre_post = $_POST['bitacora_cierre_resp'] ?? [];
+        $obs_cierre_post = trim($_POST['bitacora_cierre_obs'] ?? '');
+        $nombre_resp_cierre = trim($_POST['bitacora_nombre_resp'] ?? ($_SESSION['nombre'] ?? 'Usuario'));
+        $obs_tarea_cierre = $_POST['bitacora_cierre_obs_tarea'] ?? [];
+
+        $falta_punto = false;
+        $punto_faltante = "";
+        if (!empty($tareas_cierre_val)) {
+            foreach ($tareas_cierre_val as $tc) {
+                if ((int)$tc['requerido'] === 1) {
+                    $idTc = (int)$tc['id_tarea'];
+                    if (!isset($respuestas_cierre_post[$idTc]) || trim((string)$respuestas_cierre_post[$idTc]) === '') {
+                        $falta_punto = true;
+                        $punto_faltante = $tc['tarea'];
+                        break;
+                    }
+                }
+            }
+        }
+
+        if ($falta_punto) {
+            $ejecutar_cierre = false;
+            echo '<script type="text/javascript">alert("No se puede ejecutar el cierre: Falta responder el punto de bitácora de cierre: ' . addslashes($punto_faltante) . '");</script>';
+        }
+    }
+
+    if ($ejecutar_cierre) {
     $rowcierre = mysqli_fetch_assoc(mysqli_query($link, "SELECT max(id_cierre) as id_cierre FROM cc_cierre WHERE id_sucursal = '$id_sucursal'"));
     $id_cierre = $rowcierre['id_cierre'];
     if ($id_cierre == null) {
         $id_cierre = 1;
     } else {
         $id_cierre = $ultimo_cierre = $id_cierre + 1;
+    }
+
+    // Guardar Bitácora de Cierre vinculada a este cierre
+    $respuestas_formateadas_cierre = [];
+    foreach ($respuestas_cierre_post as $idTarea => $respVal) {
+        $idT = (int) $idTarea;
+        $respuestas_formateadas_cierre[$idT] = [
+            'tarea_nombre' => trim($_POST['bitacora_tarea_nombre'][$idT] ?? ''),
+            'respuesta' => strtoupper(trim($respVal)),
+            'observacion' => trim($obs_tarea_cierre[$idT] ?? '')
+        ];
+    }
+    if (!empty($respuestas_formateadas_cierre)) {
+        cc_guardar_bitacora(
+            $link,
+            (int) $id_sucursal,
+            'CIERRE',
+            $fecha_ingreso,
+            $hora_ingreso,
+            (int) $id_usuario,
+            $nombre_resp_cierre,
+            $respuestas_formateadas_cierre,
+            $obs_cierre_post,
+            (int) $id_cierre
+        );
     }
 
     $exito = "S";
@@ -422,6 +477,10 @@ if (isset($_POST['fecha_cierre'])) {
                         . "fecha_act='$fecha_act', hora_act='$hora_act', id_usuario_act='$id_usuario_act' "
                         . "WHERE id_sucursal='$id_sucursal' and estatus = 0 and id_cierre = 0")
                 or die(mysqli_error());
+        mysqli_query($link, "UPDATE cc_produccion SET "
+                        . "id_cierre=$id_cierre, "
+                        . "fecha_act='$fecha_act', hora_act='$hora_act', id_usuario_act='$id_usuario_act' "
+                        . "WHERE id_sucursal='$id_sucursal' and estatus = 1 and id_cierre = 0");
 
         cc_sync_enqueue_cierre_movimientos($link, (int) $id_sucursal, (int) $id_cierre, (int) $estatus);
     }
@@ -437,6 +496,10 @@ if (isset($_POST['fecha'])) {
 } else {
     $fecha = date('Y-m-d');
 }
+
+$tareas_cierre = cc_obtener_tareas_bitacora($link, (int)$id_sucursal, 'CIERRE');
+$registro_cierre_existente = cc_obtener_registro_bitacora($link, (int)$id_sucursal, 'CIERRE', $fecha);
+$bitacora_cierre_completada = ($registro_cierre_existente !== null && !empty($registro_cierre_existente['respuestas']));
 
 $estatus = $totalv = $totalc = $efectivo = $entrada_efectivo = $salida_efectivo = $a_cuenta = $a_cuenta_efectivo = $a_cuenta_bancario = $a_cuenta_venta_efectivo = 0;
 
@@ -884,6 +947,94 @@ $totalc = $val_claves[1] + $val_claves[2] + $val_claves[5] - $val_claves[3]
                             <input type="hidden" name="clave_' . $rowclave['clave'] . '" id="clave_' . $rowclave['clave'] . '" value="' . $val_claves[$rowclave['clave']] . '">';
                                 }
                                 ?>
+
+                                <div class="card shadow-sm border-0 my-4" id="seccion_bitacora_cierre">
+                                    <div class="card-header bg-dark text-white d-flex flex-wrap justify-content-between align-items-center py-2 px-3">
+                                        <div>
+                                            <h5 class="mb-0 fw-bold">
+                                                <i class="bi bi-moon-stars-fill text-warning me-2"></i>BITÁCORA DE CIERRE DEL DÍA
+                                            </h5>
+                                            <small class="text-white-50">Obligatorio: Verifique el cumplimiento de todas las tareas y medidas de seguridad antes de cerrar la caja.</small>
+                                        </div>
+                                        <div>
+                                            <button type="button" class="btn btn-sm btn-outline-light fw-bold" id="btnMarcarTodoCierreSi">
+                                                <i class="bi bi-check2-all me-1"></i> Marcar TODOS como "CUMPLE: SÍ"
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="card-body bg-light p-3">
+                                        <?php if ($bitacora_cierre_completada): ?>
+                                            <div class="alert alert-success d-flex align-items-center py-2 px-3 mb-3">
+                                                <i class="bi bi-check-circle-fill fs-4 text-success me-2"></i>
+                                                <div class="small">
+                                                    <strong>Bitácora de Cierre ya registrada:</strong> Completada por <strong><?php echo htmlspecialchars($registro_cierre_existente['nombre_usuario']); ?></strong> a las <strong><?php echo htmlspecialchars($registro_cierre_existente['hora']); ?></strong>.
+                                                </div>
+                                            </div>
+                                        <?php endif; ?>
+
+                                        <div class="row g-2 mb-3">
+                                            <div class="col-md-6">
+                                                <label class="form-label fw-bold small text-dark mb-1">Nombre del Responsable de Cierre:</label>
+                                                <input type="text" name="bitacora_nombre_resp" class="form-control form-control-sm fw-semibold"
+                                                    value="<?php echo htmlspecialchars($registro_cierre_existente['nombre_usuario'] ?? ($_SESSION['nombre'] ?? 'Usuario')); ?>" required>
+                                            </div>
+                                        </div>
+
+                                        <?php if (empty($tareas_cierre)): ?>
+                                            <div class="alert alert-info small py-2">
+                                                No hay tareas de cierre configuradas para esta sucursal.
+                                            </div>
+                                        <?php else: ?>
+                                            <div class="row g-2">
+                                                <?php foreach ($tareas_cierre as $tc): ?>
+                                                    <?php
+                                                    $idTc = (int) $tc['id_tarea'];
+                                                    $respTcVal = $registro_cierre_existente['respuestas'][$idTc]['respuesta'] ?? '';
+                                                    $obsTcVal = $registro_cierre_existente['respuestas'][$idTc]['observaciones'] ?? '';
+                                                    ?>
+                                                    <div class="col-md-6">
+                                                        <div class="card p-2 border task-cierre-item <?php echo ($respTcVal === 'NO') ? 'border-danger bg-white' : (($respTcVal === 'SI') ? 'border-success bg-white' : 'bg-white'); ?>" id="card_cierre_<?php echo $idTc; ?>">
+                                                            <input type="hidden" name="bitacora_tarea_nombre[<?php echo $idTc; ?>]" value="<?php echo htmlspecialchars($tc['tarea']); ?>">
+                                                            
+                                                            <div class="d-flex justify-content-between align-items-center">
+                                                                <div class="small fw-bold text-dark">
+                                                                    <i class="bi bi-check2-square text-primary me-1"></i><?php echo htmlspecialchars($tc['tarea']); ?>
+                                                                    <?php if ((int) $tc['requerido'] === 1): ?>
+                                                                        <span class="text-danger" title="Obligatorio">*</span>
+                                                                    <?php endif; ?>
+                                                                </div>
+                                                                <div class="btn-group btn-group-sm" role="group">
+                                                                    <input type="radio" class="btn-check radio-cierre" name="bitacora_cierre_resp[<?php echo $idTc; ?>]"
+                                                                        id="cierre_si_<?php echo $idTc; ?>" value="SI" data-id="<?php echo $idTc; ?>"
+                                                                        <?php echo ($respTcVal === 'SI') ? 'checked' : ''; ?> required>
+                                                                    <label class="btn btn-outline-success px-2 py-0" for="cierre_si_<?php echo $idTc; ?>">SÍ</label>
+
+                                                                    <input type="radio" class="btn-check radio-cierre" name="bitacora_cierre_resp[<?php echo $idTc; ?>]"
+                                                                        id="cierre_no_<?php echo $idTc; ?>" value="NO" data-id="<?php echo $idTc; ?>"
+                                                                        <?php echo ($respTcVal === 'NO') ? 'checked' : ''; ?> required>
+                                                                    <label class="btn btn-outline-danger px-2 py-0" for="cierre_no_<?php echo $idTc; ?>">NO</label>
+                                                                </div>
+                                                            </div>
+                                                            <?php if (!empty($tc['descripcion'])): ?>
+                                                                <div class="text-muted" style="font-size: 11px;"><?php echo htmlspecialchars($tc['descripcion']); ?></div>
+                                                            <?php endif; ?>
+                                                            <div class="mt-1 <?php echo ($respTcVal === 'NO' || !empty($obsTcVal)) ? '' : 'd-none'; ?>" id="cierre_obs_wrapper_<?php echo $idTc; ?>">
+                                                                <input type="text" name="bitacora_cierre_obs_tarea[<?php echo $idTc; ?>]" class="form-control form-control-sm border-warning"
+                                                                    placeholder="Observación..." value="<?php echo htmlspecialchars($obsTcVal); ?>" style="font-size: 11px;">
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                <?php endforeach; ?>
+                                            </div>
+                                        <?php endif; ?>
+
+                                        <div class="mt-3">
+                                            <label class="form-label fw-bold small text-dark mb-1">Observaciones Generales de Cierre:</label>
+                                            <textarea name="bitacora_cierre_obs" class="form-control form-control-sm" rows="2"
+                                                placeholder="Observaciones adicionales sobre el cierre del día..."><?php echo htmlspecialchars($registro_cierre_existente['observaciones'] ?? ''); ?></textarea>
+                                        </div>
+                                    </div>
+                                </div>
 
                                 <div class="align-content-center text-center">
                                     <a href="#" onclick="cierre_caja()" class="btn btn-primary m-1" role="button" id="cierra">Cerrar caja</a>
@@ -1350,11 +1501,46 @@ if (isset($_POST['fecha_cierre'])) {
                                         });
 
 
+                                        // Eventos para Bitácora de Cierre
+                                        $('#btnMarcarTodoCierreSi').on('click', function() {
+                                            $('input.radio-cierre[value="SI"]').prop('checked', true).trigger('change');
+                                        });
+
+                                        $('.radio-cierre').on('change', function() {
+                                            var id = $(this).data('id');
+                                            var val = $(this).val();
+                                            var card = $('#card_cierre_' + id);
+                                            var obsWrapper = $('#cierre_obs_wrapper_' + id);
+
+                                            if (val === 'NO') {
+                                                card.addClass('border-danger').removeClass('border-success');
+                                                obsWrapper.removeClass('d-none');
+                                            } else {
+                                                card.addClass('border-success').removeClass('border-danger');
+                                            }
+                                        });
+
                                         function cierre_caja() {
                                             const botonCierre = document.getElementById('cierra');
                                             if (botonCierre && botonCierre.dataset.procesando === '1') {
                                                 return;
                                             }
+
+                                            // Validar Bitácora de Cierre
+                                            const totalItemsCierre = $('.task-cierre-item').length;
+                                            if (totalItemsCierre > 0) {
+                                                const contestados = $('input.radio-cierre:checked').length;
+                                                if (contestados < totalItemsCierre) {
+                                                    alert("⚠️ No se puede realizar el cierre:\nDebe completar y marcar todos los puntos de la Bitácora de Cierre.");
+                                                    if ($('#seccion_bitacora_cierre').length) {
+                                                        $('html, body').animate({
+                                                            scrollTop: $("#seccion_bitacora_cierre").offset().top - 20
+                                                        }, 500);
+                                                    }
+                                                    return;
+                                                }
+                                            }
+
                                             if (confirm("¿Desea ejecutar el cierre?")) {
                                                 if (botonCierre) {
                                                     botonCierre.dataset.procesando = '1';
