@@ -184,6 +184,18 @@ if (isset($_POST['copiar_tareas'])) {
     }
 }
 
+// 5. SINCRONIZAR TAREAS DESDE GCP
+if (isset($_POST['sincronizar_gcp'])) {
+    $suc_gcp = isset($_POST['sucursal_gcp']) ? (int) $_POST['sucursal_gcp'] : -1;
+    $reemplazar_gcp = isset($_POST['reemplazar_gcp']) && $_POST['reemplazar_gcp'] == '1';
+    $resSync = cc_sincronizar_tareas_desde_gcp($link, $suc_gcp, $reemplazar_gcp);
+    $title = $resSync['success'] ? "Sincronización exitosa" : "Error de sincronización";
+    $body = $resSync['message'];
+    if ($suc_gcp >= 0) {
+        $id_sucursal_sel = $suc_gcp;
+    }
+}
+
 // Cargar sucursales para selectores
 $sucursales = [];
 $resSuc = mysqli_query($link, "SELECT id_sucursal, desc_sucursal FROM cc_sucursales ORDER BY id_sucursal ASC");
@@ -251,7 +263,12 @@ $resLista = mysqli_query($link, $sqlLista);
                         </h4>
                         <p class="text-muted small mb-0">Configure los equipos de apertura y tareas de cierre específicos para cada sucursal.</p>
                     </div>
-                    <div class="d-flex gap-2">
+                    <div class="d-flex flex-wrap gap-2">
+                        <?php if (!cc_es_entorno_gcp()): ?>
+                            <button type="button" class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalSincronizarGcp">
+                                <i class="bi bi-cloud-download me-1"></i> Copiar desde GCP
+                            </button>
+                        <?php endif; ?>
                         <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalCopiar">
                             <i class="bi bi-files me-1"></i> Copiar tareas entre sucursales
                         </button>
@@ -575,6 +592,46 @@ $resLista = mysqli_query($link, $sqlLista);
                             <input type="hidden" name="id_sucursal_sel" value="<?php echo $id_sucursal_sel; ?>">
                             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
                             <button type="submit" name="copiar_tareas" class="btn btn-success"><i class="bi bi-check-circle me-1"></i> Copiar Tareas</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- MODAL SINCRONIZAR DESDE GCP -->
+        <div class="modal fade" id="modalSincronizarGcp" tabindex="-1" aria-labelledby="modalSincronizarGcpLabel" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <form method="POST" action="tareas_bitacora.php">
+                        <div class="modal-header bg-success text-white">
+                            <h5 class="modal-title" id="modalSincronizarGcpLabel"><i class="bi bi-cloud-download me-2"></i>Copiar Tareas desde GCP</h5>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <p class="text-muted small">Descarga las tareas configuradas en el servidor central (GCP) hacia esta sucursal local.</p>
+                            <div class="mb-3">
+                                <label class="form-label fw-bold">¿Qué sucursal deseas descargar?</label>
+                                <select name="sucursal_gcp" class="form-select" required>
+                                    <option value="-1">⭐ Todas las sucursales (y plantilla base)</option>
+                                    <option value="0" <?php echo ($id_sucursal_sel === 0) ? 'selected' : ''; ?>>Solo Plantilla Base (0)</option>
+                                    <?php foreach ($sucursales as $sId => $sNom): ?>
+                                        <option value="<?php echo $sId; ?>" <?php echo ($id_sucursal_sel === $sId) ? 'selected' : ''; ?>>
+                                            Sucursal <?php echo $sId; ?> - <?php echo htmlspecialchars($sNom); ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="form-check form-switch mb-3">
+                                <input class="form-check-input" type="checkbox" name="reemplazar_gcp" id="reemplazar_gcp" value="1">
+                                <label class="form-check-label text-danger fw-semibold small" for="reemplazar_gcp">
+                                    Reemplazar las tareas locales existentes con las de GCP
+                                </label>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <input type="hidden" name="id_sucursal_sel" value="<?php echo $id_sucursal_sel; ?>">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                            <button type="submit" name="sincronizar_gcp" class="btn btn-success"><i class="bi bi-cloud-download me-1"></i> Descargar de GCP</button>
                         </div>
                     </form>
                 </div>

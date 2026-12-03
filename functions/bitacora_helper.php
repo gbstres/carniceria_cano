@@ -326,3 +326,101 @@ if (!function_exists('cc_guardar_bitacora')) {
         ];
     }
 }
+
+if (!function_exists('cc_sincronizar_tareas_desde_gcp')) {
+    /**
+     * Descarga las tareas de bitácora desde GCP hacia la base de datos local.
+     * @param int $id_sucursal -1 para todas las sucursales, >= 0 para una específica.
+     */
+    function cc_sincronizar_tareas_desde_gcp(mysqli $linkLocal, int $id_sucursal = -1, bool $reemplazar = false): array {
+        if (!function_exists('cc_get_gcp_link')) {
+            require_once __DIR__ . '/sync_pedidos_web.php';
+        }
+        $linkRemote = cc_get_gcp_link();
+        if (!$linkRemote) {
+            return [
+                'success' => false,
+                'message' => 'No se pudo conectar con el servidor central de GCP (tiempo de espera agotado o sin internet).'
+            ];
+        }
+
+        $where = ($id_sucursal >= 0) ? "WHERE id_sucursal = $id_sucursal" : "";
+        $sqlRemote = "SELECT id_tarea, id_sucursal, tipo, tarea, descripcion, orden, activo, requerido, id_usuario, fecha_ingreso, hora_ingreso
+                      FROM cc_bitacora_tareas $where ORDER BY id_sucursal ASC, tipo ASC, orden ASC, id_tarea ASC";
+        $resRemote = mysqli_query($linkRemote, $sqlRemote);
+        if (!$resRemote) {
+            return [
+                'success' => false,
+                'message' => 'Error al consultar tareas en GCP: ' . mysqli_error($linkRemote)
+            ];
+        }
+
+        $tareasGcp = [];
+        while ($row = mysqli_fetch_assoc($resRemote)) {
+            $tareasGcp[] = $row;
+        }
+        mysqli_free_result($resRemote);
+
+        if (empty($tareasGcp)) {
+            return [
+                'success' => false,
+                'message' => 'No se encontraron tareas en GCP para el filtro seleccionado.'
+            ];
+        }
+
+        if ($reemplazar) {
+            $whereDel = ($id_sucursal >= 0) ? "WHERE id_sucursal = $id_sucursal" : "";
+            mysqli_query($linkLocal, "DELETE FROM cc_bitacora_tareas $whereDel");
+        }
+
+        $insertadas = 0;
+        $actualizadas = 0;
+
+        $stmtCheck = mysqli_prepare($linkLocal, "SELECT id_tarea FROM cc_bitacora_tareas WHERE id_sucursal = ? AND tipo = ? AND tarea = ? LIMIT 1");
+        $stmtUpd = mysqli_prepare($linkLocal, "UPDATE cc_bitacora_tareas SET descripcion = ?, orden = ?, activo = ?, requerido = ?, fecha_act = CURRENT_DATE(), hora_act = CURRENT_TIME() WHERE id_tarea = ?");
+        $stmtIns = mysqli_prepare($linkLocal, "INSERT INTO cc_bitacora_tareas (id_sucursal, tipo, tarea, descripcion, orden, activo, requerido, id_usuario, fecha_ingreso, hora_ingreso) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+
+        foreach ($tareasGcp as $t) {
+            $suc = (int) $t['id_sucursal'];
+            $tipo = (string) $t['tipo'];
+            $tarea = (string) $t['tarea'];
+            $desc = (string) ($t['descripcion'] ?? '');
+            $orden = (int) $t['orden'];
+            $activo = (int) $t['activo'];
+            $req = (int) $t['requerido'];
+            $usr = (int) ($t['id_usuario'] ?? 1);
+            $fIng = (string) ($t['fecha_ingreso'] ?: date('Y-m-d'));
+            $hIng = (string) ($t['hora_ingreso'] ?: date('H:i:s'));
+
+            $idLocalExistente = 0;
+            if (!$reemplazar && $stmtCheck) {
+                mysqli_stmt_bind_param($stmtCheck, "iss", $suc, $tipo, $tarea);
+                mysqli_stmt_execute($stmtCheck);
+                mysqli_stmt_bind_result($stmtCheck, $idLocalExistente);
+                mysqli_stmt_fetch($stmtCheck);
+                mysqli_stmt_reset($stmtCheck);
+            }
+
+            if ($idLocalExistente > 0 && $stmtUpd) {
+                mysqli_stmt_bind_param($stmtUpd, "siiii", $desc, $orden, $activo, $req, $idLocalExistente);
+                if (mysqli_stmt_execute($stmtUpd)) {
+                    $actualizadas++;
+                }
+            } elseif ($stmtIns) {
+                mysqli_stmt_bind_param($stmtIns, "isssiiiiss", $suc, $tipo, $tarea, $desc, $orden, $activo, $req, $usr, $fIng, $hIng);
+                if (mysqli_stmt_execute($stmtIns)) {
+                    $insertadas++;
+                }
+            }
+        }
+
+        if ($stmtCheck) mysqli_stmt_close($stmtCheck);
+        if ($stmtUpd) mysqli_stmt_close($stmtUpd);
+        if ($stmtIns) mysqli_stmt_close($stmtIns);
+
+        return [
+            'success' => true,
+            'message' => "Sincronización desde GCP completada: $insertadas tareas agregadas y $actualizadas actualizadas."
+        ];
+    }
+}
