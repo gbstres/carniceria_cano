@@ -394,6 +394,7 @@ function storefront_fetch_products(mysqli $link)
             AND p.activo = 1
             AND p.mayoreo = 0
             AND (c.activo = 1 OR c.id_categoria IS NULL)
+            AND (c.id_categoria IS NULL OR c.publicar_web = 1)
         ORDER BY categoria ASC, p.descripcion ASC
     ";
 
@@ -693,6 +694,12 @@ if ($link instanceof mysqli) {
         $_SESSION['cc_tables_ensured'] = true;
     }
     $products = storefront_fetch_products($link);
+    // Evita conservar en el carrito productos que fueron ocultados posteriormente.
+    foreach (array_keys($_SESSION['store_cart']) as $cartCode) {
+        if (!isset($products[$cartCode])) {
+            unset($_SESSION['store_cart'][$cartCode]);
+        }
+    }
     $storefrontBranches = storefront_fetch_active_branches($link);
     if (!empty($storefrontBranches) && !isset($storefrontBranches[(int) ($formData['id_sucursal'] ?? 0)])) {
         $formData['id_sucursal'] = (string) array_key_first($storefrontBranches);
