@@ -383,10 +383,18 @@ function storefront_fetch_products(mysqli $link)
         SELECT
             p.codigo,
             p.descripcion,
-            p.precio_venta,
+            COALESCE(precios_sucursales.precio_maximo, p.precio_venta) AS precio_venta,
             p.almacen,
             COALESCE(c.desc_categoria, 'Especialidad de la casa') AS categoria
         FROM cc_productos p
+        LEFT JOIN (
+            SELECT codigo, MAX(precio_venta) AS precio_maximo
+            FROM cc_productos
+            WHERE id_sucursal IN (1, 2)
+              AND activo = 1
+              AND mayoreo = 0
+            GROUP BY codigo
+        ) precios_sucursales ON precios_sucursales.codigo = p.codigo
         LEFT JOIN cc_categorias c
             ON c.id_sucursal = p.id_sucursal
             AND c.id_categoria = p.id_categoria
