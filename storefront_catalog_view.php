@@ -173,7 +173,7 @@
                                             
                                             <div class="quantity-touch-stepper mb-2">
                                                 <button type="button" class="btn-step-touch" onclick="stepQty('qty-<?php echo storefront_escape($product['codigo']); ?>', -0.25)">-</button>
-                                                <input id="qty-<?php echo storefront_escape($product['codigo']); ?>" type="number" name="quantity" min="0.25" step="0.25" value="<?php echo storefront_escape($cardInitialQty); ?>" class="form-control qty-touch-input text-center fw-bold">
+                                                <input id="qty-<?php echo storefront_escape($product['codigo']); ?>" type="number" name="quantity" min="0.25" step="0.01" value="<?php echo storefront_escape($cardInitialQty); ?>" class="form-control qty-touch-input text-center fw-bold">
                                                 <button type="button" class="btn-step-touch" onclick="stepQty('qty-<?php echo storefront_escape($product['codigo']); ?>', 0.25)">+</button>
                                             </div>
 

@@ -575,10 +575,7 @@ function storefront_render_footer()
                             </div>
                         </div>
                     </div>
-                    <div class="modal-footer bg-light p-3 d-flex justify-content-between align-items-center gap-2">
-                        <button type="button" id="btnModalSkipComment" class="btn btn-outline-secondary btn-sm rounded-pill px-3 fw-bold">
-                            Solo Agregar sin Nota
-                        </button>
+                    <div class="modal-footer bg-light p-3 d-flex justify-content-end align-items-center gap-2">
                         <button type="button" id="btnModalSaveComment" class="btn btn-warning btn-sm rounded-pill px-4 fw-bold shadow-sm">
                             <i class="bi bi-cart-plus-fill me-1"></i> Guardar y Agregar
                         </button>
@@ -775,18 +772,6 @@ function storefront_render_footer()
                 return;
             }
 
-            var skipBtn = e.target.closest('#btnModalSkipComment');
-            if (skipBtn) {
-                var modal = getCommentModalInstance();
-                if (modal) modal.hide();
-
-                if (typeof canoCommentCallback === 'function') {
-                    var cb = canoCommentCallback;
-                    canoCommentCallback = null;
-                    cb('');
-                }
-                return;
-            }
 
             var dictateBtn = e.target.closest('#btnVoiceDictateComment');
             if (dictateBtn) {
