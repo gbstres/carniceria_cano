@@ -54,7 +54,7 @@
                                                 </td>
                                                 <td class="fw-bold text-dark"><?php echo storefront_escape(storefront_money($item['price'])); ?></td>
                                                 <td>
-                                                    <input type="number" min="0.25" step="0.25" name="quantities[<?php echo storefront_escape($item['codigo']); ?>]" value="<?php echo storefront_escape(number_format((float) $item['quantity'], 2, '.', '')); ?>" class="form-control text-center fw-bold">
+                                                    <input type="number" min="0.25" step="0.01" name="quantities[<?php echo storefront_escape($item['codigo']); ?>]" value="<?php echo storefront_escape(number_format((float) $item['quantity'], 2, '.', '')); ?>" class="form-control text-center fw-bold">
                                                 </td>
                                                 <td class="fw-bold text-danger"><?php echo storefront_escape(storefront_money($item['subtotal'])); ?></td>
                                                 <td class="text-end">
@@ -83,7 +83,7 @@
             <div class="col-lg-4">
                 <aside class="summary-card p-4 bg-white rounded-4 shadow-sm border">
                     <span class="eyebrow-badge mb-2"><i class="bi bi-receipt me-1"></i> Resumen</span>
-                    <h3 class="h4 fw-bold mb-3">Total del Pedido</h3>
+                    <h3 class="h4 fw-bold mb-3">Total Aproximado</h3>
                     
                     <div class="d-flex justify-content-between py-2 border-bottom">
                         <span class="text-muted">Ítems totales</span>
@@ -94,7 +94,7 @@
                         <strong class="text-dark"><?php echo storefront_escape(storefront_money($cartTotals['subtotal'])); ?></strong>
                     </div>
                     <div class="d-flex justify-content-between py-3 my-2 border-bottom border-2">
-                        <span class="h5 fw-bold text-dark m-0">Total</span>
+                        <span class="h5 fw-bold text-dark m-0">Total Aproximado</span>
                         <strong class="h4 fw-bold text-danger m-0"><?php echo storefront_escape(storefront_money($cartTotals['total'])); ?></strong>
                     </div>
 

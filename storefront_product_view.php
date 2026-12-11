@@ -127,7 +127,7 @@
                         <label class="form-label fw-bold small text-dark mb-1" for="qty-product-detail">Cantidad deseada:</label>
                         <div class="quantity-touch-stepper mb-3">
                             <button type="button" class="btn-step-touch" onclick="stepQtyDetail(-0.25)">-</button>
-                            <input id="qty-product-detail" type="number" name="quantity" min="0.25" step="0.25" value="1" class="form-control qty-touch-input text-center fw-bold">
+                            <input id="qty-product-detail" type="number" name="quantity" min="0.25" step="0.01" value="1" class="form-control qty-touch-input text-center fw-bold">
                             <button type="button" class="btn-step-touch" onclick="stepQtyDetail(0.25)">+</button>
                         </div>
                         <button type="submit" class="btn btn-danger w-100 py-3 rounded-3 fw-bold shadow-sm fs-6">
@@ -579,10 +579,8 @@ function stepQtyDetail(step) {
                         }, 2500);
                     }
 
-                    // 4. Solicitar si necesita algo más
-                    if (typeof window.showButcherAskMorePrompt === 'function') {
-                        window.showButcherAskMorePrompt(data.message, data.cartTotals ? data.cartTotals.items : null);
-                    }
+                    // 4. Después de guardar y agregar desde el detalle, regresar al catálogo.
+                    window.location.href = 'index.php#catalogo';
                 } else {
                     detailForm.submit();
                 }

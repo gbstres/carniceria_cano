@@ -95,6 +95,7 @@ function cc_sync_pedidos_desde_gcp(mysqli $linkLocal, ?mysqli $linkRemote = null
         }
 
         // 1. Sincronizar cliente web si existe
+        $clienteWebLocalDisponible = false;
         if (!empty($order['id_cliente_web'])) {
             $idCW = (int)$order['id_cliente_web'];
             $resCli = mysqli_query($linkRemote, "SELECT * FROM cc_web_clientes WHERE id_cliente_web = $idCW LIMIT 1");
@@ -105,11 +106,11 @@ function cc_sync_pedidos_desde_gcp(mysqli $linkLocal, ?mysqli $linkRemote = null
                 $verif     = (int)($cli['verificado'] ?? 1);
                 $fReg      = mysqli_real_escape_string($linkLocal, (string)($cli['fecha_registro'] ?? date('Y-m-d H:i:s')));
 
-                mysqli_query($linkLocal, "INSERT INTO cc_web_clientes 
+                $clienteWebLocalDisponible = mysqli_query($linkLocal, "INSERT INTO cc_web_clientes
                     (id_cliente_web, nombre, telefono, email, verificado, fecha_registro)
                     VALUES ($idCW, '$nombreEsc', '$telEsc', '$emailEsc', $verif, '$fReg')
                     ON DUPLICATE KEY UPDATE 
-                    nombre = VALUES(nombre), telefono = VALUES(telefono), email = VALUES(email), verificado = VALUES(verificado)");
+                    nombre = VALUES(nombre), telefono = VALUES(telefono), email = VALUES(email), verificado = VALUES(verificado)") === true;
                 mysqli_free_result($resCli);
             }
         }
@@ -128,12 +129,16 @@ function cc_sync_pedidos_desde_gcp(mysqli $linkLocal, ?mysqli $linkRemote = null
                 $fCre     = mysqli_real_escape_string($linkLocal, (string)($dir['fecha_creacion'] ?? date('Y-m-d H:i:s')));
                 $idCW     = (int)($dir['id_cliente_web'] ?? 0);
 
-                mysqli_query($linkLocal, "INSERT INTO cc_web_direcciones
-                    (id_direccion, id_cliente_web, alias, direccion_completa, referencias_ubicacion, latitud, longitud, distancia_km, fecha_creacion)
-                    VALUES ($idDir, $idCW, '$aliasEsc', '$dirEsc', '$refEsc', $lat, $lng, $dist, '$fCre')
-                    ON DUPLICATE KEY UPDATE
-                    direccion_completa = VALUES(direccion_completa), referencias_ubicacion = VALUES(referencias_ubicacion),
-                    latitud = VALUES(latitud), longitud = VALUES(longitud), distancia_km = VALUES(distancia_km)");
+                $clienteDir = mysqli_query($linkLocal, "SELECT id_cliente_web FROM cc_web_clientes WHERE id_cliente_web = $idCW LIMIT 1");
+                if ($clienteDir && mysqli_num_rows($clienteDir) > 0) {
+                    mysqli_query($linkLocal, "INSERT INTO cc_web_direcciones
+                        (id_direccion, id_cliente_web, alias, direccion_completa, referencias_ubicacion, latitud, longitud, distancia_km, fecha_creacion)
+                        VALUES ($idDir, $idCW, '$aliasEsc', '$dirEsc', '$refEsc', $lat, $lng, $dist, '$fCre')
+                        ON DUPLICATE KEY UPDATE
+                        direccion_completa = VALUES(direccion_completa), referencias_ubicacion = VALUES(referencias_ubicacion),
+                        latitud = VALUES(latitud), longitud = VALUES(longitud), distancia_km = VALUES(distancia_km)");
+                }
+                if ($clienteDir) mysqli_free_result($clienteDir);
                 mysqli_free_result($resDir);
             }
         }
@@ -199,13 +204,16 @@ function cc_sync_pedidos_desde_gcp(mysqli $linkLocal, ?mysqli $linkRemote = null
 /**
  * Actualiza el estatus de un pedido en GCP cuando la sucursal local lo cambia.
  */
-function cc_sync_notificar_estatus_a_gcp(int $orderId, string $newStatus, int $idVenta = 0): bool {
+function cc_sync_notificar_estatus_a_gcp(int $orderId, string $newStatus, int $idVenta = 0, ?int $pagado = null): bool {
     $linkRemote = cc_get_gcp_link();
     if (!$linkRemote) {
         return false;
     }
     $statusEsc = mysqli_real_escape_string($linkRemote, $newStatus);
     $extraSet = ($idVenta > 0) ? ", id_venta = " . (int)$idVenta : "";
+    if ($pagado !== null) {
+        $extraSet .= ", pagado = " . ((int)$pagado === 1 ? 1 : 0);
+    }
     $upd = mysqli_query($linkRemote, "UPDATE cc_pedidos_web SET estatus = '$statusEsc' $extraSet WHERE id_pedido = " . (int)$orderId);
     return (bool)$upd;
 }

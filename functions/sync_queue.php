@@ -104,9 +104,17 @@ function cc_sync_get_entity_config(string $entityType): ?array
             'table' => 'cc_saldos_clientes',
             'keys' => ['id_cliente'],
         ],
+        'saldo_proveedor' => [
+            'table' => 'cc_saldos_proveedores',
+            'keys' => ['id_proveedor'],
+        ],
         'pago_cliente' => [
             'table' => 'cc_pagos_clientes',
             'keys' => ['id_cliente', 'id_pago'],
+        ],
+        'pago_proveedor' => [
+            'table' => 'cc_pagos_proveedores',
+            'keys' => ['id_proveedor', 'id_pago'],
         ],
         'venta' => [
             'table' => 'cc_ventas',

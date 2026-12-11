@@ -354,6 +354,8 @@ function storefront_ensure_order_tables(mysqli $link)
         'latitud' => "ALTER TABLE cc_pedidos_web ADD COLUMN latitud DECIMAL(10,8) NULL",
         'longitud' => "ALTER TABLE cc_pedidos_web ADD COLUMN longitud DECIMAL(11,8) NULL",
         'distancia_km' => "ALTER TABLE cc_pedidos_web ADD COLUMN distancia_km DECIMAL(5,2) NULL",
+        'pagado' => "ALTER TABLE cc_pedidos_web ADD COLUMN pagado TINYINT(1) NOT NULL DEFAULT 0 AFTER metodo_pago",
+        'importe_enviado' => "ALTER TABLE cc_pedidos_web ADD COLUMN importe_enviado TINYINT(1) NOT NULL DEFAULT 0 AFTER pagado",
         'monto_pago_efectivo' => "ALTER TABLE cc_pedidos_web ADD COLUMN monto_pago_efectivo VARCHAR(50) NULL",
         'costo_envio' => "ALTER TABLE cc_pedidos_web ADD COLUMN costo_envio DECIMAL(10,2) NOT NULL DEFAULT 0.00",
         'id_venta' => "ALTER TABLE cc_pedidos_web ADD COLUMN id_venta INT NULL",

@@ -202,7 +202,7 @@ storefront_render_header('Mis Pedidos - Carnicerías "EL Cinco"', 'mis_pedidos',
                                                 <?php if (!empty($order['monto_pago_efectivo'])): ?>
                                                     <p class="small mb-1"><strong>Pago con:</strong> <?php echo storefront_escape($order['monto_pago_efectivo']); ?></p>
                                                 <?php endif; ?>
-                                                <p class="small mb-0 fs-5"><strong>Total:</strong> <span class="text-danger fw-bold"><?php echo storefront_escape(storefront_money($order['total'])); ?></span></p>
+                                                <p class="small mb-0 fs-5"><strong><?php echo !empty($order['importe_enviado']) ? 'Total Final:' : 'Total Aproximado:'; ?></strong> <span class="text-danger fw-bold"><?php echo storefront_escape(storefront_money($order['total'])); ?></span></p>
                                             </div>
                                         </div>
                                     </div>

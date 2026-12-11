@@ -1,6 +1,7 @@
 <?php
 // Initialize the session
 session_start();
+date_default_timezone_set('America/Mexico_City');
 
 // Check if the user is logged in, if not then redirect him to login page
 if (!isset($_SESSION["loggedin"]) || $_SESSION["loggedin"] !== true) {
@@ -25,7 +26,9 @@ if ((int) ($_SESSION["rol"] ?? 0) === 4) {
 // Solo para sucursales físicas locales; para GCP no debería aplicar.
 if (!cc_es_entorno_gcp()) {
     $fecha_hoy_apertura = date('Y-m-d');
-    if (!cc_verificar_bitacora_apertura($link, $id_sucursal, $fecha_hoy_apertura)) {
+    $aperturaSesionValida = (int)($_SESSION['apertura_verificada_sucursal'] ?? 0) === $id_sucursal
+        && ($_SESSION['apertura_verificada_fecha'] ?? '') === $fecha_hoy_apertura;
+    if (!$aperturaSesionValida && !cc_verificar_bitacora_apertura($link, $id_sucursal, $fecha_hoy_apertura)) {
         header("location: ../control/inicio_dia.php?bloqueado=1");
         exit;
     }
@@ -1899,7 +1902,7 @@ if ($descripcion_corta == 1) {
 
     // Modal de Pedido Web (para Ventas Pendientes y Sucursal 9)
     function abrirModalPedidoWeb(orderId) {
-        var myModal = new bootstrap.Modal(document.getElementById('modalPedidoWeb'));
+        var myModal = bootstrap.Modal.getOrCreateInstance(document.getElementById('modalPedidoWeb'));
         myModal.show();
 
         document.getElementById('modalPedidoWebContent').innerHTML = '<div class="text-center py-4"><div class="spinner-border text-danger"></div><p class="mt-2 text-muted">Cargando pedido #' + orderId + '...</p></div>';
@@ -1931,9 +1934,9 @@ if ($descripcion_corta == 1) {
                     itemsHtml += '<tr>' +
                         '<td><strong>' + escapeHtmlInicio(it.codigo) + '</strong></td>' +
                         '<td><strong>' + escapeHtmlInicio(it.descripcion) + '</strong>' + note + '</td>' +
-                        '<td class="text-center fw-bold text-danger">' + parseFloat(it.cantidad).toFixed(2) + ' kg/pza</td>' +
+                        '<td class="text-center fw-bold text-danger"><input type="number" min="0.01" step="0.01" value="' + parseFloat(it.cantidad).toFixed(2) + '" data-order-id="' + order.id_pedido + '" data-detail-id="' + it.id_detalle + '" data-code="' + escapeHtmlInicio(it.codigo) + '" data-price="' + parseFloat(it.precio_unitario) + '" oninput="recalcularImportePedidoWeb(this)" class="form-control form-control-sm text-center pedido-web-cantidad" ' + (order.estatus !== 'en_preparacion' ? 'disabled' : '') + '> <small>kg/pza</small></td>' +
                         '<td class="text-end">$' + parseFloat(it.precio_unitario).toFixed(2) + '</td>' +
-                        '<td class="text-end fw-bold">$' + parseFloat(it.subtotal).toFixed(2) + '</td>' +
+                        '<td class="text-end fw-bold pedido-web-subtotal" data-detail-id="' + it.id_detalle + '">$' + parseFloat(it.subtotal).toFixed(2) + '</td>' +
                     '</tr>';
                 });
 
@@ -1963,7 +1966,7 @@ if ($descripcion_corta == 1) {
                         '</div>' +
                         '<div class="d-flex justify-content-between align-items-center bg-light p-2 rounded border mt-2">' +
                             '<span class="fw-bold fs-6">TOTAL A COBRAR:</span>' +
-                            '<strong class="fs-5 text-danger fw-bold">$' + parseFloat(order.total).toFixed(2) + '</strong>' +
+                            '<strong id="pedido-web-total-' + order.id_pedido + '" data-shipping="' + parseFloat(order.costo_envio || 0) + '" class="fs-5 text-danger fw-bold">$' + parseFloat(order.total).toFixed(2) + '</strong>' +
                         '</div>' +
                         '<div class="small text-muted mt-1"><strong>Método de pago:</strong> ' + (order.metodo_pago === 'efectivo' ? 'Efectivo (' + (order.monto_pago_efectivo || 'Exacto') + ')' : 'Transferencia SPEI') + '</div>' +
                     '</div>' +
@@ -1976,8 +1979,10 @@ if ($descripcion_corta == 1) {
                 if (order.estatus === 'nuevo') {
                     footerHtml += '<button type="button" class="btn btn-warning text-dark fw-bold" onclick="cambiarEstatusWebInicio(' + order.id_pedido + ', \'en_preparacion\')"><i class="bi bi-clock-history me-1"></i> En Preparación</button>';
                 }
+                if (order.estatus === 'en_preparacion') footerHtml += '<button type="button" class="btn btn-primary fw-bold" onclick="enviarImportePedidoWeb(' + order.id_pedido + ')"><i class="bi bi-whatsapp me-1"></i> Enviar importe al cliente</button>';
 
                 if (!isSucursal9 && order.estatus !== 'completado' && order.estatus !== 'cancelado') {
+                    footerHtml += '<div class="form-check form-check-inline align-middle ms-2"><input class="form-check-input" type="checkbox" id="cliente-pago-' + order.id_pedido + '" onchange="marcarPedidoPagadoInicio(' + order.id_pedido + ', this.checked)" ' + (parseInt(order.pagado || 0, 10) === 1 ? 'checked' : '') + '><label class="form-check-label fw-bold" for="cliente-pago-' + order.id_pedido + '">Cliente ya pagó</label></div>';
                     footerHtml += '<button type="button" class="btn btn-primary fw-bold" onclick="cargarPedidoAPos(' + order.id_pedido + ')"><i class="bi bi-cart-check me-1"></i> Cargar al Punto de Venta</button>';
                 }
 
@@ -1999,6 +2004,10 @@ if ($descripcion_corta == 1) {
             alert('No se encontró la información del pedido.');
             return;
         }
+
+        // Imprimir la comanda inicia la preparación y avisa al cliente una sola vez.
+        var iniciarPreparacion = order.estatus === 'nuevo';
+        var continuarImpresion = function() {
 
         var itemsRows = (order.items || []).map(function(it) {
             var note = it.comentario && it.comentario.trim() !== '' ? '<div style="font-size:11px;padding-left:8px;color:#333;">👉 <em>' + escapeHtmlInicio(it.comentario) + '</em></div>' : '';
@@ -2055,6 +2064,24 @@ if ($descripcion_corta == 1) {
             printWindow.focus();
             setTimeout(function() { printWindow.print(); }, 300);
         }
+        };
+
+        if (!iniciarPreparacion) {
+            continuarImpresion();
+            return;
+        }
+
+        var formData = new FormData();
+        formData.append('action', 'prepare_order');
+        formData.append('id_pedido', orderId);
+        fetch('../api_sync_pedidos.php', { method: 'POST', body: formData })
+            .then(function(res) { return res.json(); })
+            .then(function(data) {
+                if (!data.success) throw new Error(data.message || 'No se pudo iniciar la preparación.');
+                order.estatus = 'en_preparacion';
+                continuarImpresion();
+            })
+            .catch(function(err) { alert('No se pudo preparar el pedido: ' + err.message); });
     }
 
     function cambiarEstatusWebInicio(orderId, nuevoEstatus) {
@@ -2062,6 +2089,8 @@ if ($descripcion_corta == 1) {
         formData.append('action', 'update_status');
         formData.append('id_pedido', orderId);
         formData.append('id_sucursal', alertBranchId);
+        var paidBox = document.getElementById('cliente-pago-' + orderId);
+        if (paidBox && paidBox.checked) formData.append('cliente_pago', '1');
         formData.append('estatus', nuevoEstatus);
 
         fetch('../api_sync_pedidos.php', { method: 'POST', body: formData })
@@ -2132,6 +2161,8 @@ if ($descripcion_corta == 1) {
         formData.append('action', 'load_to_pos');
         formData.append('id_pedido', orderId);
         formData.append('id_sucursal', alertBranchId);
+        var paidBox = document.getElementById('cliente-pago-' + orderId);
+        if (paidBox && paidBox.checked) formData.append('cliente_pago', '1');
 
         fetch('../api_sync_pedidos.php', { method: 'POST', body: formData })
             .then(function(res) { return res.json(); })
@@ -2143,6 +2174,33 @@ if ($descripcion_corta == 1) {
                 }
             })
             .catch(function(err) { alert('Error al cargar pedido al POS.'); });
+    }
+
+    function marcarPedidoPagadoInicio(orderId, pagado) {
+        var box = document.getElementById('cliente-pago-' + orderId);
+        var formData = new FormData();
+        formData.append('action', 'set_paid');
+        formData.append('id_pedido', orderId);
+        formData.append('pagado', pagado ? '1' : '0');
+
+        fetch('../api_sync_pedidos.php', { method: 'POST', body: formData })
+            .then(function(res) { return res.json(); })
+            .then(function(data) {
+                if (!data.success) {
+                    if (box) box.checked = !pagado;
+                    alert(data.message || 'No se pudo guardar el estado de pago.');
+                    return;
+                }
+                if (cachedWebOrders[orderId]) cachedWebOrders[orderId].pagado = data.pagado;
+                if (currentActiveWebOrder && currentActiveWebOrder.id_pedido == orderId) currentActiveWebOrder.pagado = data.pagado;
+                if (!data.gcp_synced) {
+                    alert('Se guardó en la sucursal, pero no se pudo sincronizar con GCP.');
+                }
+            })
+            .catch(function() {
+                if (box) box.checked = !pagado;
+                alert('No se pudo guardar el estado de pago.');
+            });
     }
 
     function extraerPedidosGCP(silencioso) {
@@ -2190,9 +2248,25 @@ if ($descripcion_corta == 1) {
         if (isSucursal9) {
             cargarPedidosSucursal9(true);
         } else {
-            // En sucursales físicas, sincronizar con GCP en segundo plano cada 20 segundos
+            // En sucursales físicas, sincronizar al cargar y después cada 20 segundos
+            extraerPedidosGCP(true);
             setInterval(function() { extraerPedidosGCP(true); }, 20000);
         }
+    });
+    function recalcularImportePedidoWeb(input) {
+        var id = input.dataset.orderId, total = parseFloat(document.getElementById('pedido-web-total-' + id).dataset.shipping) || 0;
+        document.querySelectorAll('.pedido-web-cantidad[data-order-id="' + id + '"]').forEach(function(i){ var sub=(parseFloat(i.value)||0)*(parseFloat(i.dataset.price)||0); total += sub; var c=document.querySelector('.pedido-web-subtotal[data-detail-id="'+i.dataset.detailId+'"]'); if(c)c.textContent='$'+sub.toFixed(2); });
+        document.getElementById('pedido-web-total-' + id).textContent='$'+total.toFixed(2);
+    }
+    function enviarImportePedidoWeb(orderId) {
+        var f=new FormData(); f.append('action','send_amount'); f.append('id_pedido',orderId);
+        var quantities={}; var quantitiesByCode={}; document.querySelectorAll('.pedido-web-cantidad').forEach(function(i){ quantities[i.dataset.detailId]=i.value; quantitiesByCode[i.dataset.code]=i.value; f.append('cantidades['+i.dataset.detailId+']',i.value); }); f.append('cantidades_json',JSON.stringify(quantities)); f.append('cantidades_codigo_json',JSON.stringify(quantitiesByCode));
+        fetch('../api_sync_pedidos.php',{method:'POST',body:f}).then(function(r){return r.json();}).then(function(d){if(!d.success) throw new Error(d.message); alert('Importe actualizado. Total: $'+parseFloat(d.total).toFixed(2)); bootstrap.Modal.getOrCreateInstance(document.getElementById('modalPedidoWeb')).hide(); setTimeout(function(){abrirModalPedidoWeb(orderId);},200);}).catch(function(e){alert('Error al enviar el importe: '+e.message);});
+    }
+    document.getElementById('modalPedidoWeb').addEventListener('hidden.bs.modal', function(){
+        document.querySelectorAll('.modal-backdrop').forEach(function(el){el.remove();});
+        document.body.classList.remove('modal-open');
+        document.body.style.removeProperty('padding-right');
     });
     </script>      
 </body>

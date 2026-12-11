@@ -2,8 +2,18 @@
 header('Content-Type: application/json; charset=utf-8');
 
 require_once __DIR__ . '/functions/config.php';
+require_once __DIR__ . '/functions/config_2.php';
 require_once __DIR__ . '/functions/sync_pedidos_web.php';
+require_once __DIR__ . '/functions/sync_queue.php';
+require_once __DIR__ . '/functions/whatsapp_helper.php';
 require_once __DIR__ . '/storefront_logic.php';
+set_exception_handler(function ($e) { http_response_code(500); echo json_encode(['success'=>false,'message'=>$e->getMessage()], JSON_UNESCAPED_UNICODE); });
+function instanciaWhatsAppSucursal($link, $idSucursal) {
+    // La estructura local no siempre incluye instancia_evolution.
+    // Mantener el mapa evita que una consulta opcional rompa la sincronización.
+    $idSucursal = (int)$idSucursal;
+    return [1=>'ecatepec', 2=>'olimpica', 5=>'test_abstrings'][$idSucursal] ?? 'test_abstrings';
+}
 
 $link = $link ?? null;
 if (!$link) {
@@ -55,6 +65,65 @@ if ($action === 'get_orders') {
 
     echo json_encode(['success' => true, 'id_sucursal' => $idSucursal, 'count' => count($orders), 'orders' => $orders]);
     exit;
+}
+
+if ($action === 'prepare_order') {
+    $orderId = (int)($_REQUEST['id_pedido'] ?? 0);
+    $res = mysqli_query($link, "SELECT p.cliente_telefono, p.id_sucursal FROM cc_pedidos_web p WHERE p.id_pedido = $orderId LIMIT 1");
+    $order = $res ? mysqli_fetch_assoc($res) : null;
+    if (!$order) { echo json_encode(['success'=>false,'message'=>'Pedido no encontrado.']); exit; }
+    mysqli_query($link, "UPDATE cc_pedidos_web SET estatus='en_preparacion' WHERE id_pedido=$orderId");
+    if (function_exists('cc_sync_notificar_estatus_a_gcp')) {
+        cc_sync_notificar_estatus_a_gcp($orderId, 'en_preparacion');
+    }
+    $wa = enviarWhatsApp($order['cliente_telefono'], 'Su pedido está en preparación, enseguida se le envía el importe exacto.', instanciaWhatsAppSucursal($link, $order['id_sucursal']));
+    echo json_encode(['success'=>true,'whatsapp'=>!empty($wa['success'])]); exit;
+}
+
+if ($action === 'send_amount') {
+    $orderId = (int)($_REQUEST['id_pedido'] ?? 0);
+    $res = mysqli_query($link, "SELECT p.* FROM cc_pedidos_web p WHERE p.id_pedido=$orderId AND p.estatus='en_preparacion' LIMIT 1");
+    $order = $res ? mysqli_fetch_assoc($res) : null;
+    if (!$order) { echo json_encode(['success'=>false,'message'=>'El pedido debe estar en preparación.']); exit; }
+    $postedQty = isset($_POST['cantidades_json']) ? json_decode($_POST['cantidades_json'], true) : [];
+    if (!is_array($postedQty)) $postedQty = [];
+    $postedByCode = isset($_POST['cantidades_codigo_json']) ? json_decode($_POST['cantidades_codigo_json'], true) : [];
+    if (!is_array($postedByCode)) $postedByCode = [];
+    $subtotal = 0; $items = mysqli_query($link, "SELECT * FROM cc_det_pedidos_web WHERE id_pedido=$orderId");
+    if (!$items) { echo json_encode(['success'=>false,'message'=>'Error al leer los productos: '.mysqli_error($link)], JSON_UNESCAPED_UNICODE); exit; }
+    while ($item = mysqli_fetch_assoc($items)) {
+        $id = (int)$item['id_detalle'];
+        $codeKey = (string)$item['codigo'];
+        $qtyRaw = array_key_exists($codeKey, $postedByCode) ? $postedByCode[$codeKey] : (array_key_exists((string)$id, $postedQty) ? $postedQty[(string)$id] : ($_POST['cantidades'][$id] ?? $item['cantidad']));
+        $qty = round((float)$qtyRaw, 2);
+        if ($qty <= 0) { echo json_encode(['success'=>false,'message'=>'Cantidad inválida.']); exit; }
+        $line = round($qty * (float)$item['precio_unitario'], 2); $subtotal += $line;
+        mysqli_query($link, "UPDATE cc_det_pedidos_web SET cantidad=$qty, subtotal=$line WHERE id_detalle=$id AND id_pedido=$orderId");
+    }
+    $total = round($subtotal + (float)$order['costo_envio'], 2);
+    mysqli_query($link, "UPDATE cc_pedidos_web SET subtotal=$subtotal,total=$total WHERE id_pedido=$orderId");
+    $remote = function_exists('cc_get_gcp_link') ? cc_get_gcp_link() : null;
+    if ($remote) {
+        mysqli_query($remote, "UPDATE cc_pedidos_web SET subtotal=$subtotal,total=$total WHERE id_pedido=$orderId");
+        $syncItems = mysqli_query($link, "SELECT codigo,cantidad,subtotal FROM cc_det_pedidos_web WHERE id_pedido=$orderId");
+        while ($syncItem = mysqli_fetch_assoc($syncItems)) {
+            $codigo = mysqli_real_escape_string($remote, (string)$syncItem['codigo']);
+            $sq=(float)$syncItem['cantidad']; $ss=(float)$syncItem['subtotal'];
+            mysqli_query($remote, "UPDATE cc_det_pedidos_web SET cantidad=$sq,subtotal=$ss WHERE codigo='$codigo' AND id_pedido=$orderId");
+        }
+    }
+    $pedidoLink = 'https://carniceriaselcinco.com/mis_pedidos.php?telefono=' . rawurlencode($order['cliente_telefono']);
+    $mensaje = "Su pedido está listo.\n\nImporte exacto: $" . number_format($total, 2, '.', ',') . "\n\nConsulta tu pedido:\n" . $pedidoLink . "\n\nDatos para transferencia SPEI:\nBanco: Banamex\nBeneficiario: Ismael Bautista Serna\nCLABE: 002180700531169120\nConcepto: Pedido #" . $orderId . "\n\nEnvía tu comprobante por WhatsApp al finalizar tu pedido.";
+    $wa = enviarWhatsApp($order['cliente_telefono'], $mensaje, instanciaWhatsAppSucursal($link, $order['id_sucursal']));
+    $whatsappOk = !empty($wa['success']);
+    if ($whatsappOk) {
+        mysqli_query($link, "UPDATE cc_pedidos_web SET importe_enviado = 1 WHERE id_pedido = $orderId");
+        $remoteAfterWa = function_exists('cc_get_gcp_link') ? cc_get_gcp_link() : null;
+        if ($remoteAfterWa) {
+            mysqli_query($remoteAfterWa, "UPDATE cc_pedidos_web SET importe_enviado = 1 WHERE id_pedido = $orderId");
+        }
+    }
+    echo json_encode(['success'=>true,'total'=>$total,'whatsapp'=>$whatsappOk,'importe_enviado'=>$whatsappOk ? 1 : 0]); exit;
 }
 
 if ($action === 'sync_from_gcp') {
@@ -120,6 +189,35 @@ if ($action === 'update_status') {
     exit;
 }
 
+if ($action === 'set_paid') {
+    $orderId = (int)($_REQUEST['id_pedido'] ?? 0);
+    $pagado = !empty($_REQUEST['pagado']) ? 1 : 0;
+    if ($orderId <= 0) {
+        echo json_encode(['success' => false, 'message' => 'Folio de pedido inválido.']);
+        exit;
+    }
+
+    $qOrder = mysqli_query($link, "SELECT id_pedido, estatus, id_venta FROM cc_pedidos_web WHERE id_pedido = $orderId LIMIT 1");
+    $order = $qOrder ? mysqli_fetch_assoc($qOrder) : null;
+    if (!$order) {
+        echo json_encode(['success' => false, 'message' => 'Pedido no encontrado.']);
+        exit;
+    }
+
+    $updated = mysqli_query($link, "UPDATE cc_pedidos_web SET pagado = $pagado WHERE id_pedido = $orderId");
+    if (!$updated) {
+        echo json_encode(['success' => false, 'message' => 'No se pudo guardar el pago en la sucursal: ' . mysqli_error($link)], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    $synced = function_exists('cc_sync_notificar_estatus_a_gcp')
+        ? cc_sync_notificar_estatus_a_gcp($orderId, (string)$order['estatus'], (int)($order['id_venta'] ?? 0), $pagado)
+        : false;
+
+    echo json_encode(['success' => true, 'pagado' => $pagado, 'gcp_synced' => $synced]);
+    exit;
+}
+
 if ($action === 'load_to_pos') {
     $orderId = isset($_REQUEST['id_pedido']) ? (int)$_REQUEST['id_pedido'] : 0;
     if ($orderId <= 0) {
@@ -130,6 +228,10 @@ if ($action === 'load_to_pos') {
     $qOrder = mysqli_query($link, "SELECT * FROM cc_pedidos_web WHERE id_pedido = $orderId LIMIT 1");
     if (!$qOrder || !($order = mysqli_fetch_assoc($qOrder))) {
         echo json_encode(['success' => false, 'message' => 'Pedido no encontrado.']);
+        exit;
+    }
+    if ((int)($order['id_venta'] ?? 0) > 0) {
+        echo json_encode(['success'=>false,'already_loaded'=>true,'id_venta'=>(int)$order['id_venta'],'id_pedido'=>$orderId,'message'=>'El pedido ya está relacionado con la Venta #'.(int)$order['id_venta'].'. No se duplicó.']);
         exit;
     }
 
@@ -150,14 +252,17 @@ if ($action === 'load_to_pos') {
     $newIdVenta = ((int)($maxRow['max_id'] ?? 0)) + 1;
 
     $tipoPago = ($order['metodo_pago'] === 'efectivo') ? 1 : 2;
+    $clientePago = !empty($_REQUEST['cliente_pago']);
+    $pagado = $clientePago ? 1 : 0;
     $total = (float)$order['total'];
+    $importeRecibido = $clientePago ? $total : 0;
 
     mysqli_begin_transaction($link);
     try {
         $insHeader = mysqli_query($link, "INSERT INTO cc_det_ventas 
             (id_sucursal, id_venta, estatus, id_cierre, id_cliente, id_empleado, pagado, importe_recibido, tipo_pago, id_usuario, fecha_ingreso, hora_ingreso, fecha_act, hora_act, id_usuario_act)
             VALUES 
-            ($targetSucursal, $newIdVenta, 0, 0, 0, 0, 0, $total, $tipoPago, $userId, '$fecha', '$hora', '$fecha', '$hora', $userId)");
+            ($targetSucursal, $newIdVenta, 0, 0, 0, 0, $pagado, $importeRecibido, $tipoPago, $userId, '$fecha', '$hora', '$fecha', '$hora', $userId)");
 
         if (!$insHeader) {
             throw new Exception("Error al crear encabezado de venta: " . mysqli_error($link));
@@ -185,12 +290,29 @@ if ($action === 'load_to_pos') {
             $consecutivo++;
         }
 
-        mysqli_query($link, "UPDATE cc_pedidos_web SET estatus = 'en_preparacion', id_venta = $newIdVenta WHERE id_pedido = $orderId");
+        $estatusPedido = $clientePago ? 'completado' : 'en_preparacion';
+        mysqli_query($link, "UPDATE cc_pedidos_web SET estatus = '$estatusPedido', id_venta = $newIdVenta, pagado = $pagado WHERE id_pedido = $orderId");
         if (function_exists('cc_sync_notificar_estatus_a_gcp')) {
-            cc_sync_notificar_estatus_a_gcp($orderId, 'en_preparacion', $newIdVenta);
+            cc_sync_notificar_estatus_a_gcp($orderId, $estatusPedido, $newIdVenta, $pagado);
         }
 
         mysqli_commit($link);
+
+        // El pedido web y la venta POS son registros distintos. Encolar ambos
+        // garantiza que la venta creada (incluida la venta #6) llegue a GCP.
+        cc_sync_enqueue($link, $targetSucursal, 'venta', 'upsert', [
+            'id_venta' => $newIdVenta,
+        ], ['tabla' => 'cc_ventas', 'motivo' => 'pedido_web', 'id_pedido' => $orderId]);
+        cc_sync_enqueue($link, $targetSucursal, 'venta_detalle', 'upsert', [
+            'id_venta' => $newIdVenta,
+        ], ['tabla' => 'cc_det_ventas', 'motivo' => 'pedido_web', 'id_pedido' => $orderId]);
+
+        // Intentar enviarla inmediatamente; si GCP no responde, queda en cola
+        // para el respaldo/procesador posterior sin perder la venta local.
+        $cc_sync_emit_json_header = false;
+        ob_start();
+        require __DIR__ . '/functions/run_sync_queue_processor.php';
+        ob_end_clean();
 
         echo json_encode([
             'success' => true,

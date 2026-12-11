@@ -134,18 +134,12 @@ $cartSubtotal = (float)($cartTotals['subtotal'] ?? 0.0);
                         <div class="display-3 text-success mb-3"><i class="bi bi-check-circle-fill"></i></div>
                         <span class="badge bg-success bg-opacity-10 text-success fw-bold px-3 py-2 rounded-pill fs-6 mb-2">¡Pedido Registrado con Éxito!</span>
                         <h2 class="h3 fw-bold text-dark font-serif mt-2 mb-2">Gracias por tu compra, <?php echo storefront_escape($orderSuccess['name']); ?></h2>
-                        <p class="text-muted fs-5 mb-3">Tu pedido quedó guardado con el folio <strong class="text-dark">#<?php echo storefront_escape($orderSuccess['id']); ?></strong> por un total de <strong class="text-danger"><?php echo storefront_escape(storefront_money($orderSuccess['total'])); ?></strong>.</p>
+                        <p class="text-muted fs-5 mb-3">Tu pedido quedó guardado con el folio <strong class="text-dark">#<?php echo storefront_escape($orderSuccess['id']); ?></strong> por un total aproximado de <strong class="text-danger"><?php echo storefront_escape(storefront_money($orderSuccess['total'])); ?></strong>.</p>
                         
                         <?php if (($orderSuccess['metodo_pago'] ?? '') === 'transferencia'): ?>
                             <div class="alert alert-light border border-primary border-opacity-25 rounded-4 p-3 text-start mb-4 bg-light">
-                                <h6 class="fw-bold text-primary mb-2"><i class="bi bi-bank me-1"></i> Datos Oficiales para Transferencia SPEI:</h6>
-                                <ul class="list-unstyled small mb-2 text-dark">
-                                    <li><strong>Banco:</strong> Banamex</li>
-                                    <li><strong>Beneficiario:</strong> Ismael Bautista Serna</li>
-                                    <li><strong>CLABE:</strong> 002180700531169120</li>
-                                    <li><strong>Concepto:</strong> Pedido #<?php echo storefront_escape($orderSuccess['id']); ?></li>
-                                </ul>
-                                <small class="text-muted">Envía tu comprobante vía WhatsApp para agilizar el despacho de tus cortes.</small>
+                                <h6 class="fw-bold text-primary mb-1"><i class="bi bi-whatsapp me-1"></i> Datos de transferencia</h6>
+                                <small class="text-muted">Una vez confirmado tu pedido, te enviaremos los datos por WhatsApp para realizar la transferencia.</small>
                             </div>
                         <?php endif; ?>
 
@@ -432,17 +426,11 @@ $cartSubtotal = (float)($cartTotals['subtotal'] ?? 0.0);
                                     </select>
                                 </div>
 
-                                <!-- Información para Transferencia Bancaria SPEI -->
+                                <!-- Aviso para Transferencia Bancaria SPEI -->
                                 <div class="col-12 <?php echo ($formData['tipo_entrega'] === 'domicilio' || $formData['metodo_pago'] === 'transferencia') ? '' : 'd-none'; ?>" id="transferInfoBox">
                                     <div class="p-3 bg-light border border-primary border-opacity-25 rounded-3">
-                                        <h6 class="fw-bold text-primary m-0 mb-2"><i class="bi bi-bank me-1"></i> Datos Oficiales para Transferencia SPEI:</h6>
-                                        <ul class="list-unstyled small mb-0 text-dark">
-                                            <li><strong>Banco:</strong> Banamex</li>
-                                            <li><strong>Beneficiario:</strong> Ismael Bautista Serna</li>
-                                            <li><strong>CLABE Interbancaria:</strong> 002180700531169120</li>
-                                            <li><strong>Concepto:</strong> Número de pedido</li>
-                                        </ul>
-                                        <small class="text-muted d-block mt-2">Envía tu comprobante vía WhatsApp al finalizar tu pedido para agilizar el despacho de tus cortes.</small>
+                                        <h6 class="fw-bold text-primary m-0 mb-2"><i class="bi bi-whatsapp me-1"></i> Datos de transferencia</h6>
+                                        <small class="text-muted d-block">Una vez confirmado tu pedido, te enviaremos los datos por WhatsApp para realizar la transferencia.</small>
                                     </div>
                                 </div>
                             </div>
@@ -478,7 +466,7 @@ $cartSubtotal = (float)($cartTotals['subtotal'] ?? 0.0);
                         <strong class="text-dark" id="shippingAmountLabel"><?php echo $formData['tipo_entrega'] === 'domicilio' ? storefront_money($deliveryCost) : '$0.00 (Gratis)'; ?></strong>
                     </div>
                     <div class="d-flex justify-content-between py-3 my-2 border-bottom border-2">
-                        <span class="h5 fw-bold text-dark m-0 font-serif">Total Final</span>
+                        <span class="h5 fw-bold text-dark m-0 font-serif">Total Aproximado</span>
                         <strong class="h4 fw-bold text-danger m-0" id="summaryOrderTotal"><?php echo storefront_escape(storefront_money($cartTotals['total'])); ?></strong>
                     </div>
                 </aside>
