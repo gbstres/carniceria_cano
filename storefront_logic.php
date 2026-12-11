@@ -1798,7 +1798,7 @@ function storefront_fetch_customer_orders(mysqli $link, string $phone, string $f
 
     $sql = "SELECT p.id_pedido, p.cliente_nombre, p.cliente_telefono, p.cliente_email, p.id_sucursal, 
                    p.tipo_entrega, p.direccion_entrega, p.referencias_ubicacion, p.metodo_pago, 
-                   p.monto_pago_efectivo, p.notas, p.subtotal, p.total, p.estatus, p.fecha_ingreso,
+                   p.monto_pago_efectivo, p.notas, p.subtotal, p.total, p.importe_enviado, p.estatus, p.fecha_ingreso,
                    s.desc_sucursal 
             FROM cc_pedidos_web p 
             LEFT JOIN cc_sucursales s ON p.id_sucursal = s.id_sucursal 
