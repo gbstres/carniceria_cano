@@ -35,6 +35,8 @@ $branchName = $branchNames[$idSucursalSel] ?? ('Sucursal #' . $idSucursalSel);
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Gestión de Pedidos Web | Carnicerías "EL Cinco"</title>
+    <link rel="icon" type="image/png" href="img/logo_1.png?v=2">
+    <link rel="shortcut icon" type="image/png" href="img/logo_1.png?v=2">
     <link href="css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <style>
@@ -239,6 +241,16 @@ function loadOrders(manualRefresh) {
                         <button onclick="printOrderTicket(${order.id_pedido})" class="btn btn-outline-dark fw-bold">
                             <i class="bi bi-printer-fill me-1"></i> Imprimir Comanda
                         </button>
+                        ${order.estatus === 'en_preparacion' ? `
+                            <button onclick="sendOrderAmount(${order.id_pedido})" class="btn btn-primary fw-bold">
+                                <i class="bi bi-whatsapp me-1"></i> Enviar importe al cliente
+                            </button>
+                        ` : ''}
+                        <div class="form-check form-check-inline align-self-center mb-0">
+                            <input class="form-check-input" type="checkbox" id="paid-${order.id_pedido}"
+                                onchange="setOrderPaid(${order.id_pedido}, this)" ${parseInt(order.pagado || 0, 10) === 1 ? 'checked' : ''}>
+                            <label class="form-check-label fw-bold" for="paid-${order.id_pedido}">Cliente ya pagó</label>
+                        </div>
                         <button onclick="processOrder(${order.id_pedido}, 'completado')" class="btn btn-success fw-bold shadow-sm">
                             <i class="bi bi-check-circle-fill me-1"></i> Aprobar y Descontar Stock
                         </button>
@@ -389,6 +401,59 @@ function updateStatus(orderId, statusVal) {
     });
 }
 
+function sendOrderAmount(orderId) {
+    var order = currentOrdersMap[orderId];
+    if (!order || order.estatus !== 'en_preparacion') {
+        showAlert('warning', 'El pedido debe estar en preparación para enviar el importe.');
+        return;
+    }
+    var quantitiesByCode = {};
+    (order.items || []).forEach(function(item) {
+        quantitiesByCode[String(item.codigo)] = item.cantidad;
+    });
+    var formData = new FormData();
+    formData.append('action', 'send_amount');
+    formData.append('id_pedido', orderId);
+    formData.append('cantidades_codigo_json', JSON.stringify(quantitiesByCode));
+    fetch('api_sync_pedidos.php', { method: 'POST', body: formData })
+        .then(res => res.json())
+        .then(data => {
+            if (!data.success) throw new Error(data.message || 'No se pudo enviar el importe.');
+            if (data.whatsapp) {
+                showAlert('success', 'Importe exacto enviado por WhatsApp: $' + parseFloat(data.total).toFixed(2));
+            } else {
+                showAlert('warning', 'Se actualizó el total a $' + parseFloat(data.total).toFixed(2) + ', pero no se pudo enviar el WhatsApp.');
+            }
+            loadOrders(true);
+        })
+        .catch(err => showAlert('danger', escapeHtml(err.message)));
+}
+
+function setOrderPaid(orderId, checkbox) {
+    var paid = checkbox.checked ? 1 : 0;
+    var formData = new FormData();
+    formData.append('action', 'set_paid');
+    formData.append('id_pedido', orderId);
+    formData.append('pagado', String(paid));
+    checkbox.disabled = true;
+    fetch('api_sync_pedidos.php', { method: 'POST', body: formData })
+        .then(res => res.json())
+        .then(data => {
+            if (!data.success) throw new Error(data.message || 'No se pudo guardar el pago.');
+            if (currentOrdersMap[orderId]) currentOrdersMap[orderId].pagado = data.pagado;
+            if (!data.gcp_synced) {
+                showAlert('warning', 'Se guardó el pago en esta sucursal, pero no se pudo sincronizar con GCP.');
+            } else {
+                showAlert('success', paid ? 'Pedido marcado como pagado.' : 'Se quitó la marca de pago del pedido.');
+            }
+        })
+        .catch(err => {
+            checkbox.checked = !checkbox.checked;
+            showAlert('danger', escapeHtml(err.message));
+        })
+        .finally(() => { checkbox.disabled = false; });
+}
+
 function showAlert(type, msg) {
     var alertHtml = `<div class="alert alert-${type} alert-dismissible fade show shadow-sm" role="alert">
         ${msg}
@@ -403,6 +468,36 @@ function printOrderTicket(orderId) {
         alert('No se encontró la información del pedido.');
         return;
     }
+    var printWindow = window.open('', '_blank', 'width=380,height=600');
+    if (!printWindow) {
+        alert('Permite las ventanas emergentes para imprimir la comanda.');
+        return;
+    }
+    if (order.estatus === 'nuevo') {
+        var formData = new FormData();
+        formData.append('action', 'prepare_order');
+        formData.append('id_pedido', orderId);
+        fetch('api_sync_pedidos.php', { method: 'POST', body: formData })
+            .then(res => res.json())
+            .then(data => {
+                if (!data.success) throw new Error(data.message || 'No se pudo iniciar la preparación.');
+                order.estatus = 'en_preparacion';
+                renderOrderTicket(orderId, printWindow);
+                if (!data.whatsapp) showAlert('warning', 'El pedido pasó a preparación, pero falló el envío de WhatsApp.');
+                loadOrders(true);
+            })
+            .catch(err => {
+                printWindow.close();
+                showAlert('danger', escapeHtml(err.message));
+            });
+        return;
+    }
+    renderOrderTicket(orderId, printWindow);
+}
+
+function renderOrderTicket(orderId, printWindow) {
+    var order = (currentOrdersMap || {})[orderId];
+    if (!order || !printWindow) return;
 
     var itemsRows = (order.items || []).map(function(it) {
         var note = it.comentario && it.comentario.trim() !== '' ? '<div style="font-size:11px;padding-left:8px;color:#333;">👉 <em>' + escapeHtml(it.comentario) + '</em></div>' : '';
@@ -452,15 +547,10 @@ function printOrderTicket(orderId) {
         '<div class="text-center" style="font-size:10px;">Ticket de preparación / Comanda</div>' +
         '</body></html>';
 
-    var printWindow = window.open('', '_blank', 'width=380,height=600');
-    if (printWindow) {
-        printWindow.document.write(ticketHtml);
-        printWindow.document.close();
-        printWindow.focus();
-        setTimeout(function() {
-            printWindow.print();
-        }, 300);
-    }
+    printWindow.document.write(ticketHtml);
+    printWindow.document.close();
+    printWindow.focus();
+    setTimeout(function() { printWindow.print(); }, 300);
 }
 
 function escapeHtml(str) {
