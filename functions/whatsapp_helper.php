@@ -21,14 +21,15 @@ if (!defined('WA_INSTANCE')) {
  * @param string $mensaje Texto a enviar
  * @return array Respuesta de la API
  */
-function enviarWhatsApp($numero, $mensaje) {
+function enviarWhatsApp($numero, $mensaje, $instancia = null) {
     // Formatear el número para México a 10 dígitos (ej: 5512345678 -> 5215512345678)
     $numeroLimpio = preg_replace('/[^0-9]/', '', $numero);
     if (strlen($numeroLimpio) === 10) {
         $numeroLimpio = '521' . $numeroLimpio;
     }
 
-    $url = rtrim(WA_API_URL, '/') . '/message/sendText/' . rawurlencode(WA_INSTANCE);
+    $instancia = trim((string)($instancia ?: WA_INSTANCE));
+    $url = rtrim(WA_API_URL, '/') . '/message/sendText/' . rawurlencode($instancia);
 
     $payload = [
         'number' => $numeroLimpio,
@@ -50,13 +51,15 @@ function enviarWhatsApp($numero, $mensaje) {
 
     $response = curl_exec($ch);
     $error = curl_error($ch);
+    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
 
     if ($error) {
         return ['success' => false, 'error' => $error];
     }
 
-    return ['success' => true, 'raw' => json_decode($response, true)];
+    $decoded = json_decode($response, true);
+    return ['success' => $code >= 200 && $code < 300, 'http_code' => $code, 'raw' => $decoded ?? $response];
 }
 
 /**

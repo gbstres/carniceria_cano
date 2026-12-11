@@ -188,10 +188,13 @@ else if ($_POST['movimiento'] == 5) {
     $id_usuario_act = $_SESSION["id"];
     $fecha_act = date('Y-m-d');
     $hora_act = date('H:i:s');
-    $id_empleado = $_POST['id_empleado'];
-    //$importe_recibido = $_POST['importe_recibido'];
-    $tipo_pago = $_POST['tipo_pago'];
-    $update1 = mysqli_query($link, "UPDATE cc_det_compras SET estatus=1, id_empleado = $id_empleado, fecha_act='$fecha_act', hora_act='$hora_act', id_usuario_act='$id_usuario_act', tipo_pago='$tipo_pago' WHERE id_sucursal='$id_sucursal' and id_compra='$id_compra' and estatus=0")
+    $id_empleado = (int) $_POST['id_empleado'];
+    $tipo_pago = (int) $_POST['tipo_pago'];
+    $importe_recibido = isset($_POST['importe_recibido']) ? (float) $_POST['importe_recibido'] : 0.0;
+    // Si especifica Pago = Efectivo (1) y Efectivo = 0 significa que no se ha pagado la compra (pagado = 0)
+    $pagado = ($tipo_pago === 1 && $importe_recibido <= 0) ? 0 : 1;
+
+    $update1 = mysqli_query($link, "UPDATE cc_det_compras SET estatus=1, id_empleado = $id_empleado, fecha_act='$fecha_act', hora_act='$hora_act', id_usuario_act='$id_usuario_act', tipo_pago='$tipo_pago', pagado='$pagado', importe_recibido='$importe_recibido' WHERE id_sucursal='$id_sucursal' and id_compra='$id_compra' and estatus=0")
             or die(mysqli_error($link));
     $filas_afectadas = mysqli_affected_rows($link);
     $row_det_compra = mysqli_fetch_assoc(mysqli_query($link, "SELECT * FROM `cc_det_compras` WHERE id_sucursal = '$id_sucursal' and id_compra = $id_compra"));
@@ -202,6 +205,8 @@ else if ($_POST['movimiento'] == 5) {
             ], [
                 'tabla' => 'cc_det_compras',
                 'tipo_pago' => (int) $tipo_pago,
+                'pagado' => (int) $pagado,
+                'importe_recibido' => (float) $importe_recibido,
                 'id_empleado' => (int) $id_empleado,
             ]);
             cc_sync_enqueue($link, $id_sucursal, 'compra', 'upsert', [
@@ -210,7 +215,8 @@ else if ($_POST['movimiento'] == 5) {
                 'tabla' => 'cc_compras',
                 'motivo' => 'cierre',
             ]);
-            if ($row_det_compra['id_proveedor'] <> 0) {
+            // Solo se agrega al saldo pendiente con el proveedor si la compra NO está pagada (pagado = 0)
+            if ($row_det_compra['id_proveedor'] <> 0 && $pagado === 0) {
                 $id_proveedor = $row_det_compra['id_proveedor'];
                 recalcula($link, $id_sucursal, $id_compra, $id_proveedor, $fecha_act, $hora_act, $id_usuario_act);
             }
@@ -310,20 +316,36 @@ else if ($_POST['movimiento'] == 8) {
 // recalcula saldo proveedor
 function recalcula($link, $id_sucursal, $id_compra, $id_proveedor, $fecha_act, $hora_act, $id_usuario_act) {
     asegurarSaldoProveedorCompra($link, $id_sucursal, $id_proveedor, $id_usuario_act, $fecha_act, $hora_act);
-    $row_saldo = mysqli_fetch_assoc(mysqli_query($link, "SELECT sum(cantidad * precio_compra) as 'saldo' FROM `cc_compras` WHERE id_sucursal = '$id_sucursal' and id_compra = $id_compra"));
-    $saldo = $row_saldo['saldo'];
+    $row_saldo = mysqli_fetch_assoc(mysqli_query($link, "SELECT sum(cantidad * precio_compra) as 'saldo' FROM `cc_compras` WHERE id_sucursal = '$id_sucursal' and id_compra = $id_compra and estatus in (0)"));
+    $saldo = $row_saldo['saldo'] ?? 0;
     mysqli_query($link, "UPDATE cc_saldos_proveedores SET efectivo_hoy = efectivo_hoy + $saldo, fecha_act='$fecha_act', hora_act='$hora_act', id_usuario_act= $id_usuario_act WHERE id_sucursal= $id_sucursal and id_proveedor = $id_proveedor");
+    cc_sync_enqueue($link, (int) $id_sucursal, 'saldo_proveedor', 'upsert', [
+        'id_proveedor' => (int) $id_proveedor,
+    ], [
+        'tabla' => 'cc_saldos_proveedores',
+        'motivo' => 'compra_cierre_no_pagada',
+    ]);
 }
 
 // recalcula saldo proveedor si elimina la compra (update)
 function recalcula_eliminacion($link, $id_sucursal, $id_compra, $id_proveedor, $fecha_act, $hora_act, $id_usuario_act) {
     asegurarSaldoProveedorCompra($link, $id_sucursal, $id_proveedor, $id_usuario_act, $fecha_act, $hora_act);
+    $row_det = mysqli_fetch_assoc(mysqli_query($link, "SELECT pagado FROM cc_det_compras WHERE id_sucursal = '$id_sucursal' and id_compra = '$id_compra'"));
+    if ($row_det && (int)$row_det['pagado'] === 1) {
+        return; // Ya estaba pagada, no estaba en el saldo adeudado al proveedor
+    }
     $row_saldo = mysqli_fetch_assoc(mysqli_query($link, "SELECT sum(cantidad * precio_compra) as 'saldo' FROM `cc_compras` WHERE id_sucursal = '$id_sucursal' and id_compra = $id_compra and estatus in (0)"));
     $saldo = $row_saldo['saldo'];
     if ($row_saldo['saldo'] == null) {
         $saldo = 0;
     }
     mysqli_query($link, "UPDATE cc_saldos_proveedores SET efectivo_hoy = efectivo_hoy - $saldo, fecha_act='$fecha_act', hora_act='$hora_act', id_usuario_act= $id_usuario_act WHERE id_sucursal= $id_sucursal and id_proveedor = $id_proveedor");
+    cc_sync_enqueue($link, (int) $id_sucursal, 'saldo_proveedor', 'upsert', [
+        'id_proveedor' => (int) $id_proveedor,
+    ], [
+        'tabla' => 'cc_saldos_proveedores',
+        'motivo' => 'compra_cancelacion',
+    ]);
 }
 
 //recalcula saldo cliente por producto

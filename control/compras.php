@@ -586,7 +586,7 @@ if (isset($_GET['accion']) == 'delete') {
                                 <div class="input-group has-validation">
                                     <input type="number" step="0.01" class="form-control" id="pago_v" name="pago_v" placeholder="Efectivo" autocomplete="off" required min="0" onkeyup="calculacambio()">
                                     <div class="invalid-feedback">
-                                        Mayor que 0
+                                        Favor de ingresar el monto de efectivo (0 para compra no pagada)
                                     </div>
                                 </div>
                             </div>
@@ -928,6 +928,14 @@ if (isset($_GET['id_compra'])) {
                                                 // Si hay errores, no hacer nada
                                                 event.stopPropagation();
                                             } else {
+                                                var tipo_pago_sel = obtenerValorSeleccionado();
+                                                var pago_val = parseFloat($("#pago_v").val()) || 0;
+                                                var prov_val = $("#id_proveedor").val();
+                                                if (tipo_pago_sel == 1 && pago_val === 0 && (!prov_val || prov_val == '0')) {
+                                                    alert('Para registrar una compra no pagada (Efectivo = 0), debe agregar un proveedor a la compra.');
+                                                    event.stopPropagation();
+                                                    return false;
+                                                }
                                                 guarda_compra();// Llama a la función JavaScript para agregar a la tabla
                                                 $('#Modalcompra').modal('hide');
                                             }
@@ -979,11 +987,17 @@ if (isset($_GET['id_compra'])) {
                                             id_empleado = $("#id_empleado").val();
                                             comentarios = $("#comentarios_v").val();
                                             tipo_pago = obtenerValorSeleccionado();
+                                            var importe_recibido = 0;
+                                            if (tipo_pago == 1) {
+                                                importe_recibido = parseFloat($("#pago_v").val()) || 0;
+                                            } else {
+                                                importe_recibido = parseFloat($("#total_compra").html()) || 0;
+                                            }
                                             //id_consecutivo = $("#id_consecutivo").val();
                                             id_consecutivo = consecutivo;
                                             var parametros = {"codigo": codigo, "precio_compra": precio_compra, "cantidad": cantidad, "id_proveedor": id_proveedor, "id_compra": id_compra,
                                                 "id_consecutivo": id_consecutivo, "movimiento": movimiento, "id_empleado": id_empleado,
-                                                "comentarios": comentarios, "tipo_pago": tipo_pago, "clave_externa": clave_externa, "tipo_producto": tipo_producto};
+                                                "comentarios": comentarios, "tipo_pago": tipo_pago, "importe_recibido": importe_recibido, "clave_externa": clave_externa, "tipo_producto": tipo_producto};
                                             $.ajax({
                                                 url: "../functions/edita_compra.php",
                                                 data: parametros,

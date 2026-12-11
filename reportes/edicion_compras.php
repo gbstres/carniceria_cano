@@ -29,13 +29,16 @@ if (isset($_POST['movimiento'])) {
     if ($update1 && mysqli_affected_rows($link) > 0) {
         //header("Location: " . $_GET["regresar"]);
         $row_importe = mysqli_fetch_assoc(mysqli_query($link, "SELECT precio_compra * cantidad as 'importe' FROM cc_compras WHERE id_sucursal='$id_sucursal' and id_compra = '$id_compra' and id_consecutivo = '$id_consecutivo'"));
-        $row_proveedor = mysqli_fetch_assoc(mysqli_query($link, "SELECT id_proveedor FROM cc_det_compras WHERE id_sucursal='$id_sucursal' and id_compra = '$id_compra'"));
+        $row_proveedor = mysqli_fetch_assoc(mysqli_query($link, "SELECT id_proveedor, pagado FROM cc_det_compras WHERE id_sucursal='$id_sucursal' and id_compra = '$id_compra'"));
         $abono = $row_importe['importe'];
         $id_proveedor = $row_proveedor['id_proveedor'];
+        $pagado = (int) ($row_proveedor['pagado'] ?? 1);
         if ($movimiento == 2) {
             $abono = $abono * -1;
         }
-        $efectivo = recalcula($link, $id_sucursal, $abono, $id_proveedor, $hora_act, $fecha_act, $id_usuario_act);
+        if ($id_proveedor > 0 && $pagado === 0) {
+            $efectivo = recalcula($link, $id_sucursal, $abono, $id_proveedor, $hora_act, $fecha_act, $id_usuario_act);
+        }
         recalcula_almacen_compra($link, $id_sucursal, $id_compra, $id_consecutivo, $fecha_act, $hora_act, $id_usuario_act);
     } else {
         echo '<div class="alert alert-danger alert-dismissable"><button type="button" class="close" data-dismiss="alert" aria-hidden="true">&times;</button>Error, no se pudo guardar el producto.</div>';

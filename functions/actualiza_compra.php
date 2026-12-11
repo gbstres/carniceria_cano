@@ -34,7 +34,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     }
 
     $rowCompra = mysqli_fetch_assoc(mysqli_query($link, "
-        SELECT c.precio_compra, c.cantidad, COALESCE(d.id_proveedor, 0) AS id_proveedor
+        SELECT c.precio_compra, c.cantidad, COALESCE(d.id_proveedor, 0) AS id_proveedor, COALESCE(d.pagado, 1) AS pagado
         FROM cc_compras c
         LEFT JOIN cc_det_compras d
             ON d.id_sucursal = c.id_sucursal
@@ -52,6 +52,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     }
 
     $id_proveedor = (int) $rowCompra['id_proveedor'];
+    $pagado = (int) $rowCompra['pagado'];
     $precio = (float) $rowCompra['precio_compra'];
     $cantidad = (float) $rowCompra['cantidad'];
     $valueSql = (float) $value;
@@ -61,7 +62,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                     . "WHERE id_sucursal=$id_sucursal and id_compra=$id_compra and id_consecutivo = $id_consecutivo")
             or die(mysqli_error($link));
     if ($update_compra) {
-        if ($id_proveedor > 0) {
+        if ($id_proveedor > 0 && $pagado === 0) {
             $importe_inicial = $precio * $cantidad;
             if ($columnName == 'precio_compra') {
                 $importe_final = $valueSql * $cantidad;
