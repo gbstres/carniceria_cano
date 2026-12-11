@@ -579,11 +579,16 @@ $qr_precio = file_exists(__DIR__ . '/../img/qr_precios_sucursal_' . $id_sucursal
                         <br>
                         <br>
                         <br>
-                        <div class="col-sm-8 mx-auto d-flex justify-content-between align-items-center mb-2" style="max-width: 65%;">
+                        <div class="col-sm-8 mx-auto d-flex justify-content-between align-items-center mb-2" style="max-width: 65%; gap: .5rem;">
                             <h3 class="mb-0">Ventas pendientes</h3>
-                            <button type="button" class="btn btn-outline-danger btn-sm fw-bold shadow-sm" onclick="extraerPedidosGCP()" id="btnSyncGcp" title="Extraer ventas online desde el servidor central de GCP">
-                                <i class="bi bi-cloud-arrow-down-fill me-1"></i> Extraer ventas online
-                            </button>
+                            <div class="d-flex align-items-center gap-2 flex-wrap justify-content-end">
+                                <button type="button" class="btn btn-outline-danger btn-sm fw-bold shadow-sm" onclick="extraerPedidosGCP()" id="btnSyncGcp" title="Extraer ventas online desde el servidor central de GCP">
+                                    <i class="bi bi-cloud-arrow-down-fill me-1"></i> Extraer ventas online
+                                </button>
+                                <a href="../admin_pedidos_web.php" class="btn btn-outline-primary btn-sm fw-bold shadow-sm" title="Abrir gestión de pedidos web de esta sucursal">
+                                    <i class="bi bi-box-arrow-up-right me-1"></i> Gestión de pedidos
+                                </a>
+                            </div>
                         </div>
                         <div class="table-responsive">
                             <table id="det_ventas" class="table_ventas table-striped table-hover" style="width:65%" >
@@ -2255,14 +2260,13 @@ if ($descripcion_corta == 1) {
     }
 
     $(document).ready(function() {
-        checkWebOrdersAlert();
-        setInterval(checkWebOrdersAlert, 5000);
         if (isSucursal9) {
             cargarPedidosSucursal9(true);
+            setInterval(function() { cargarPedidosSucursal9(false); }, 30000);
         } else {
-            // En sucursales físicas, sincronizar al cargar y después cada 20 segundos
+            // Sincronizar ventas nuevas al cargar y después cada 30 segundos.
             extraerPedidosGCP(true);
-            setInterval(function() { extraerPedidosGCP(true); }, 20000);
+            setInterval(function() { extraerPedidosGCP(true); }, 30000);
         }
     });
     function recalcularImportePedidoWeb(input) {

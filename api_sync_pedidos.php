@@ -1,6 +1,21 @@
 <?php
 header('Content-Type: application/json; charset=utf-8');
 
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
+}
+if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
+    http_response_code(401);
+    echo json_encode(['success' => false, 'message' => 'Debes iniciar sesión.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+$idSucursalSesion = (int)($_SESSION['id_sucursal'] ?? 0);
+if ($idSucursalSesion <= 0) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'message' => 'No hay una sucursal asignada a tu sesión.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 require_once __DIR__ . '/functions/config.php';
 require_once __DIR__ . '/functions/bitacora_helper.php';
 $action = $_REQUEST['action'] ?? 'get_orders';
@@ -29,7 +44,12 @@ if (!$link) {
 
 storefront_ensure_order_tables($link);
 
-$idSucursal = isset($_REQUEST['id_sucursal']) ? (int)$_REQUEST['id_sucursal'] : 1;
+// La sucursal 9 es el monitor central existente; las demás sesiones quedan
+// siempre limitadas a su sucursal aunque envíen otro id_sucursal.
+$idSucursal = $idSucursalSesion;
+if ($idSucursalSesion === 9 && isset($_REQUEST['id_sucursal'])) {
+    $idSucursal = max(0, (int)$_REQUEST['id_sucursal']);
+}
 
 if ($action === 'get_orders') {
     $statusFilter = isset($_REQUEST['estatus']) ? mysqli_real_escape_string($link, $_REQUEST['estatus']) : '';
@@ -74,10 +94,10 @@ if ($action === 'get_orders') {
 
 if ($action === 'prepare_order') {
     $orderId = (int)($_REQUEST['id_pedido'] ?? 0);
-    $res = mysqli_query($link, "SELECT p.cliente_telefono, p.id_sucursal FROM cc_pedidos_web p WHERE p.id_pedido = $orderId LIMIT 1");
+    $res = mysqli_query($link, "SELECT p.cliente_telefono, p.id_sucursal FROM cc_pedidos_web p WHERE p.id_pedido = $orderId AND p.id_sucursal = $idSucursal LIMIT 1");
     $order = $res ? mysqli_fetch_assoc($res) : null;
     if (!$order) { echo json_encode(['success'=>false,'message'=>'Pedido no encontrado.']); exit; }
-    mysqli_query($link, "UPDATE cc_pedidos_web SET estatus='en_preparacion' WHERE id_pedido=$orderId");
+    mysqli_query($link, "UPDATE cc_pedidos_web SET estatus='en_preparacion' WHERE id_pedido=$orderId AND id_sucursal=$idSucursal");
     if (function_exists('cc_sync_notificar_estatus_a_gcp')) {
         cc_sync_notificar_estatus_a_gcp($orderId, 'en_preparacion');
     }
@@ -87,7 +107,7 @@ if ($action === 'prepare_order') {
 
 if ($action === 'send_amount') {
     $orderId = (int)($_REQUEST['id_pedido'] ?? 0);
-    $res = mysqli_query($link, "SELECT p.* FROM cc_pedidos_web p WHERE p.id_pedido=$orderId AND p.estatus='en_preparacion' LIMIT 1");
+    $res = mysqli_query($link, "SELECT p.* FROM cc_pedidos_web p WHERE p.id_pedido=$orderId AND p.id_sucursal=$idSucursal AND p.estatus='en_preparacion' LIMIT 1");
     $order = $res ? mysqli_fetch_assoc($res) : null;
     if (!$order) { echo json_encode(['success'=>false,'message'=>'El pedido debe estar en preparación.']); exit; }
     $postedQty = isset($_POST['cantidades_json']) ? json_decode($_POST['cantidades_json'], true) : [];
@@ -106,10 +126,10 @@ if ($action === 'send_amount') {
         mysqli_query($link, "UPDATE cc_det_pedidos_web SET cantidad=$qty, subtotal=$line WHERE id_detalle=$id AND id_pedido=$orderId");
     }
     $total = round($subtotal + (float)$order['costo_envio'], 2);
-    mysqli_query($link, "UPDATE cc_pedidos_web SET subtotal=$subtotal,total=$total WHERE id_pedido=$orderId");
+    mysqli_query($link, "UPDATE cc_pedidos_web SET subtotal=$subtotal,total=$total WHERE id_pedido=$orderId AND id_sucursal=$idSucursal");
     $remote = function_exists('cc_get_gcp_link') ? cc_get_gcp_link() : null;
     if ($remote) {
-        mysqli_query($remote, "UPDATE cc_pedidos_web SET subtotal=$subtotal,total=$total WHERE id_pedido=$orderId");
+        mysqli_query($remote, "UPDATE cc_pedidos_web SET subtotal=$subtotal,total=$total WHERE id_pedido=$orderId AND id_sucursal=$idSucursal");
         $syncItems = mysqli_query($link, "SELECT codigo,cantidad,subtotal FROM cc_det_pedidos_web WHERE id_pedido=$orderId");
         while ($syncItem = mysqli_fetch_assoc($syncItems)) {
             $codigo = mysqli_real_escape_string($remote, (string)$syncItem['codigo']);
@@ -125,7 +145,7 @@ if ($action === 'send_amount') {
         mysqli_query($link, "UPDATE cc_pedidos_web SET importe_enviado = 1 WHERE id_pedido = $orderId");
         $remoteAfterWa = function_exists('cc_get_gcp_link') ? cc_get_gcp_link() : null;
         if ($remoteAfterWa) {
-            mysqli_query($remoteAfterWa, "UPDATE cc_pedidos_web SET importe_enviado = 1 WHERE id_pedido = $orderId");
+            mysqli_query($remoteAfterWa, "UPDATE cc_pedidos_web SET importe_enviado = 1 WHERE id_pedido = $orderId AND id_sucursal = $idSucursal");
         }
     }
     echo json_encode(['success'=>true,'total'=>$total,'whatsapp'=>$whatsappOk,'importe_enviado'=>$whatsappOk ? 1 : 0]); exit;
@@ -171,7 +191,7 @@ if ($action === 'update_status') {
         $res = storefront_process_order_and_deduct_stock($link, $orderId, $idSucursal);
         if (!empty($res['success'])) {
             $repSql = ($idRepartidor > 0) ? ", id_repartidor = $idRepartidor" : "";
-            mysqli_query($link, "UPDATE cc_pedidos_web SET fecha_entrega = NOW() $repSql WHERE id_pedido = $orderId");
+            mysqli_query($link, "UPDATE cc_pedidos_web SET fecha_entrega = NOW() $repSql WHERE id_pedido = $orderId AND id_sucursal = $idSucursal");
             if (function_exists('cc_sync_notificar_estatus_a_gcp')) {
                 cc_sync_notificar_estatus_a_gcp($orderId, 'completado');
             }
@@ -180,7 +200,7 @@ if ($action === 'update_status') {
         exit;
     }
 
-    $whereBranch = ($idSucursal > 0) ? "AND id_sucursal = $idSucursal" : "";
+    $whereBranch = "AND id_sucursal = $idSucursal";
     $repSet = ($idRepartidor > 0 && in_array($newStatus, ['en_camino', 'en_preparacion'])) ? ", id_repartidor = $idRepartidor" : "";
     $upd = mysqli_query($link, "UPDATE cc_pedidos_web SET estatus = '$newStatus' $repSet WHERE id_pedido = $orderId $whereBranch");
     if ($upd) {
@@ -202,14 +222,14 @@ if ($action === 'set_paid') {
         exit;
     }
 
-    $qOrder = mysqli_query($link, "SELECT id_pedido, estatus, id_venta FROM cc_pedidos_web WHERE id_pedido = $orderId LIMIT 1");
+    $qOrder = mysqli_query($link, "SELECT id_pedido, estatus, id_venta FROM cc_pedidos_web WHERE id_pedido = $orderId AND id_sucursal = $idSucursal LIMIT 1");
     $order = $qOrder ? mysqli_fetch_assoc($qOrder) : null;
     if (!$order) {
         echo json_encode(['success' => false, 'message' => 'Pedido no encontrado.']);
         exit;
     }
 
-    $updated = mysqli_query($link, "UPDATE cc_pedidos_web SET pagado = $pagado WHERE id_pedido = $orderId");
+    $updated = mysqli_query($link, "UPDATE cc_pedidos_web SET pagado = $pagado WHERE id_pedido = $orderId AND id_sucursal = $idSucursal");
     if (!$updated) {
         echo json_encode(['success' => false, 'message' => 'No se pudo guardar el pago en la sucursal: ' . mysqli_error($link)], JSON_UNESCAPED_UNICODE);
         exit;
@@ -230,7 +250,7 @@ if ($action === 'load_to_pos') {
         exit;
     }
 
-    $qOrder = mysqli_query($link, "SELECT * FROM cc_pedidos_web WHERE id_pedido = $orderId LIMIT 1");
+    $qOrder = mysqli_query($link, "SELECT * FROM cc_pedidos_web WHERE id_pedido = $orderId AND id_sucursal = $idSucursal LIMIT 1");
     if (!$qOrder || !($order = mysqli_fetch_assoc($qOrder))) {
         echo json_encode(['success' => false, 'message' => 'Pedido no encontrado.']);
         exit;
@@ -240,8 +260,7 @@ if ($action === 'load_to_pos') {
         exit;
     }
 
-    $orderSucursal = (int)$order['id_sucursal'];
-    $targetSucursal = ($orderSucursal > 0) ? $orderSucursal : $idSucursal;
+    $targetSucursal = $idSucursal;
     if (session_status() !== PHP_SESSION_ACTIVE) {
         session_start();
     }
@@ -296,7 +315,7 @@ if ($action === 'load_to_pos') {
         }
 
         $estatusPedido = $clientePago ? 'completado' : 'en_preparacion';
-        mysqli_query($link, "UPDATE cc_pedidos_web SET estatus = '$estatusPedido', id_venta = $newIdVenta, pagado = $pagado WHERE id_pedido = $orderId");
+        mysqli_query($link, "UPDATE cc_pedidos_web SET estatus = '$estatusPedido', id_venta = $newIdVenta, pagado = $pagado WHERE id_pedido = $orderId AND id_sucursal = $idSucursal");
         if (function_exists('cc_sync_notificar_estatus_a_gcp')) {
             cc_sync_notificar_estatus_a_gcp($orderId, $estatusPedido, $newIdVenta, $pagado);
         }

@@ -1,4 +1,16 @@
 <?php
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
+}
+if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
+    header('Location: login/login.php');
+    exit;
+}
+$idSucursalSel = (int)($_SESSION['id_sucursal'] ?? 0);
+if ($idSucursalSel <= 0) {
+    header('Location: login/cambio_sucursal.php');
+    exit;
+}
 require_once __DIR__ . '/functions/config.php';
 require_once __DIR__ . '/storefront_logic.php';
 
@@ -8,17 +20,14 @@ if ($link) {
 }
 
 $branchesQuery = mysqli_query($link, "SELECT id_sucursal, desc_sucursal FROM cc_sucursales WHERE activo = 1 ORDER BY id_sucursal ASC");
-$branchNames = [0 => 'Todas las Sucursales'];
+$branchNames = [];
 if ($branchesQuery) {
     while ($bRow = mysqli_fetch_assoc($branchesQuery)) {
         $branchNames[(int)$bRow['id_sucursal']] = $bRow['desc_sucursal'];
     }
 }
 
-$idSucursalSel = isset($_GET['sucursal']) ? (int)$_GET['sucursal'] : 0;
-if (!isset($branchNames[$idSucursalSel])) {
-    $idSucursalSel = 0;
-}
+$branchName = $branchNames[$idSucursalSel] ?? ('Sucursal #' . $idSucursalSel);
 ?>
 <!doctype html>
 <html lang="es">
@@ -54,17 +63,7 @@ if (!isset($branchNames[$idSucursalSel])) {
             <a href="main/inicio.php" class="btn btn-sm btn-outline-light">
                 <i class="bi bi-arrow-left-circle me-1"></i> Punto de Venta
             </a>
-            <div class="input-group input-group-sm" style="max-width: 280px;">
-                <label class="input-group-text bg-warning text-dark fw-bold" for="sucursalSelect"><i class="bi bi-geo-alt-fill me-1"></i> Sucursal:</label>
-                <select class="form-select fw-bold text-dark" id="sucursalSelect" onchange="changeBranch(this.value)">
-                    <option value="0" <?php echo $idSucursalSel === 0 ? 'selected' : ''; ?>>⭐ Todas las Sucursales</option>
-                    <?php foreach ($branchNames as $bId => $bName): if ($bId === 0) continue; ?>
-                        <option value="<?php echo $bId; ?>" <?php echo $idSucursalSel === $bId ? 'selected' : ''; ?>>
-                            <?php echo storefront_escape($bName); ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
+            <span class="badge bg-warning text-dark"><i class="bi bi-geo-alt-fill me-1"></i><?php echo storefront_escape($branchName); ?></span>
             <button class="btn btn-sm btn-outline-light" onclick="loadOrders(true)">
                 <i class="bi bi-arrow-clockwise me-1"></i> Actualizar
             </button>
@@ -77,7 +76,7 @@ if (!isset($branchNames[$idSucursalSel])) {
     <div class="row align-items-center mb-4 g-3">
         <div class="col-md-6">
             <h3 class="fw-bold text-dark mb-1 font-serif">
-                <i class="bi bi-journal-check text-danger me-2"></i>Pedidos de <?php echo storefront_escape($branchNames[$idSucursalSel]); ?>
+                <i class="bi bi-journal-check text-danger me-2"></i>Pedidos de <?php echo storefront_escape($branchName); ?>
             </h3>
             <p class="text-muted small mb-0">Revisa los pedidos online, consulta notas de cortes y procesa la venta para descontar stock.</p>
         </div>
@@ -109,12 +108,6 @@ var currentFilter = '';
 var knownOrderCount = 0;
 var isFirstLoad = true;
 var currentOrdersMap = {};
-
-function changeBranch(newBranch) {
-    currentBranch = parseInt(newBranch);
-    window.history.pushState(null, '', 'admin_pedidos_web.php?sucursal=' + currentBranch);
-    loadOrders(true);
-}
 
 function setFilter(filterVal) {
     currentFilter = filterVal;
@@ -482,10 +475,10 @@ function escapeHtml(str) {
 
 document.addEventListener('DOMContentLoaded', function () {
     loadOrders(true);
-    // Polling automático cada 15 segundos para nuevas compras online
+    // Consultar pedidos nuevos cada 30 segundos.
     setInterval(function () {
         loadOrders(false);
-    }, 15000);
+    }, 30000);
 });
 </script>
 
