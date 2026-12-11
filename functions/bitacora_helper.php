@@ -129,21 +129,25 @@ if (!function_exists('cc_verificar_bitacora_apertura')) {
             return false;
         }
 
+        // Comparar también por nombre normalizado. Esto cubre bitácoras guardadas
+        // con IDs de tarea de la plantilla general y tareas copiadas por sucursal.
+        $normalizarTarea = static function ($valor): string {
+            $valor = strtoupper(trim((string) $valor));
+            $valor = preg_replace('/\s+/', ' ', $valor);
+            return $valor;
+        };
+
+        $nombresRespondidos = [];
+        foreach ($registro['respuestas'] as $respuesta) {
+            $nombresRespondidos[$normalizarTarea($respuesta['tarea_nombre'] ?? '')] = true;
+        }
+
         // Verificar que todas las tareas requeridas tengan respuesta
         foreach ($tareas as $t) {
             if ((int) $t['requerido'] === 1) {
                 $idTarea = (int) $t['id_tarea'];
                 if (!isset($registro['respuestas'][$idTarea])) {
-                    // Si se creó a partir de plantilla o id_tarea no coincide exactamente por ser copia de sucursal
-                    // buscar por nombre de tarea
-                    $encontrado = false;
-                    foreach ($registro['respuestas'] as $r) {
-                        if (strcasecmp(trim($r['tarea_nombre']), trim($t['tarea'])) === 0) {
-                            $encontrado = true;
-                            break;
-                        }
-                    }
-                    if (!$encontrado) {
+                    if (!isset($nombresRespondidos[$normalizarTarea($t['tarea'])])) {
                         return false;
                     }
                 }

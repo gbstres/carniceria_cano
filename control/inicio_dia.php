@@ -77,14 +77,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['guardar_bitacora'])) 
     );
 
     if ($resGuardar['success']) {
+        // La bitácora se guarda localmente y también se encola. Procesar la
+        // cola en este mismo flujo evita que quede pendiente indefinidamente.
+        $syncApertura = null;
+        $cc_sync_emit_json_header = false;
+        ob_start();
+        require __DIR__ . '/../functions/run_sync_queue_processor.php';
+        $syncRaw = trim(ob_get_clean());
+        $syncApertura = json_decode($syncRaw, true);
+
         // Si venía bloqueado el POS y es la fecha de hoy y sucursal de sesión, redirigir al POS
         if ($bloqueado || isset($_POST['ir_pos'])) {
-            header("location: ../main/inicio.php?bitacora_ok=1");
+            $syncFlag = (is_array($syncApertura) && (int)($syncApertura['failed'] ?? 0) === 0) ? '1' : '0';
+            header("location: ../main/inicio.php?bitacora_ok=1&sync_ok=" . $syncFlag);
             exit;
         }
         $alerta = [
             'tipo' => 'success',
-            'mensaje' => 'Bitácora de Apertura guardada exitosamente.'
+            'mensaje' => (is_array($syncApertura) && (int)($syncApertura['failed'] ?? 0) === 0)
+                ? 'Bitácora de Apertura guardada y sincronizada con GCP.'
+                : 'Bitácora guardada localmente; la sincronización con GCP quedó pendiente.'
         ];
     } else {
         $alerta = [
@@ -99,7 +111,16 @@ $tareasApertura = cc_obtener_tareas_bitacora($link, $id_sucursal, 'APERTURA');
 
 // Consultar si ya existe registro para la fecha seleccionada
 $registroExistente = cc_obtener_registro_bitacora($link, $id_sucursal, 'APERTURA', $fecha_sel);
-$yaCompletadaHoy = ($registroExistente !== null && !empty($registroExistente['respuestas']));
+$yaCompletadaHoy = ($fecha_sel === $fecha_hoy && cc_verificar_bitacora_apertura($link, $id_sucursal, $fecha_hoy));
+if ($yaCompletadaHoy) {
+    // Si un administrador seleccionó otra sucursal, el POS debe validar
+    // exactamente la misma sucursal que acaba de abrir en esta pantalla.
+    if ($esAdmin && $id_sucursal > 0) {
+        $_SESSION['id_sucursal'] = $id_sucursal;
+    }
+    $_SESSION['apertura_verificada_sucursal'] = $id_sucursal;
+    $_SESSION['apertura_verificada_fecha'] = $fecha_hoy;
+}
 
 // Consultar historial reciente de aperturas (últimos 10 registros)
 $sqlHistorial = "SELECT r.id_registro, r.fecha, r.hora, r.nombre_usuario, r.observaciones,
