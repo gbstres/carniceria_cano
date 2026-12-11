@@ -4,7 +4,13 @@
 
 if (!function_exists('cc_get_gcp_link')) {
     function cc_get_gcp_link(): ?mysqli {
-        global $link2;
+        global $link, $link2;
+        // En el servidor central, la conexión principal ya apunta a la BD de GCP.
+        if (function_exists('cc_es_entorno_gcp') && cc_es_entorno_gcp()
+            && isset($link) && $link instanceof mysqli && @mysqli_ping($link)) {
+            return $link;
+        }
+
         if (isset($link2) && ($link2 instanceof mysqli) && @mysqli_ping($link2)) {
             return $link2;
         }

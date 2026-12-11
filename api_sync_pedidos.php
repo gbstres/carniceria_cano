@@ -2,7 +2,13 @@
 header('Content-Type: application/json; charset=utf-8');
 
 require_once __DIR__ . '/functions/config.php';
-require_once __DIR__ . '/functions/config_2.php';
+require_once __DIR__ . '/functions/bitacora_helper.php';
+$action = $_REQUEST['action'] ?? 'get_orders';
+if (!cc_es_entorno_gcp() && $action !== 'get_orders') {
+    // En sucursales locales se requiere el enlace remoto para sincronizar.
+    // El listado no usa GCP; en producción la base actual ya es la central.
+    require_once __DIR__ . '/functions/config_2.php';
+}
 require_once __DIR__ . '/functions/sync_pedidos_web.php';
 require_once __DIR__ . '/functions/sync_queue.php';
 require_once __DIR__ . '/functions/whatsapp_helper.php';
@@ -23,7 +29,6 @@ if (!$link) {
 
 storefront_ensure_order_tables($link);
 
-$action = $_REQUEST['action'] ?? 'get_orders';
 $idSucursal = isset($_REQUEST['id_sucursal']) ? (int)$_REQUEST['id_sucursal'] : 1;
 
 if ($action === 'get_orders') {

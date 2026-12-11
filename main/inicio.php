@@ -1772,8 +1772,11 @@ if ($descripcion_corta == 1) {
     var isSucursal9 = <?php echo ($id_sucursal == 9) ? 'true' : 'false'; ?>;
     var alertBranchId = <?php echo ($id_sucursal == 9) ? '0' : (int)($id_sucursal ?? 1); ?>;
     var alertKnownOrderIds = null;
+    var alertRequestInFlight = false;
 
     function checkWebOrdersAlert() {
+        if (alertRequestInFlight) return;
+        alertRequestInFlight = true;
         var url = '../api_sync_pedidos.php?action=get_orders&id_sucursal=' + alertBranchId + '&estatus=nuevo';
         fetch(url)
             .then(function(res) { return res.json(); })
@@ -1805,11 +1808,8 @@ if ($descripcion_corta == 1) {
                     }
                 }
             })
-            .catch(function(err) { console.log('Error consulta pedidos web: ' + err); });
-
-        if (isSucursal9) {
-            cargarPedidosSucursal9(false);
-        }
+            .catch(function(err) { console.log('Error consulta pedidos web: ' + err); })
+            .finally(function() { alertRequestInFlight = false; });
     }
 
     function playAlertBeep() {
@@ -1841,10 +1841,15 @@ if ($descripcion_corta == 1) {
             url += '&estatus=' + encodeURIComponent(currentFilter9);
         }
 
-        fetch(url)
-            .then(function(res) { return res.json(); })
+        var controller = new AbortController();
+        var timeoutId = setTimeout(function() { controller.abort(); }, 15000);
+        fetch(url, { signal: controller.signal })
+            .then(function(res) {
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                return res.json();
+            })
             .then(function(data) {
-                if (!data.success) return;
+                if (!data.success) throw new Error(data.message || 'La API reportó un error.');
                 var orders = data.orders || [];
                 var countBadge = document.getElementById('badgeTotalOrders9');
                 if (countBadge) countBadge.textContent = orders.length + ' pedidos';
@@ -1897,7 +1902,14 @@ if ($descripcion_corta == 1) {
                 html += '</tbody></table>';
                 cont.innerHTML = html;
             })
-            .catch(function(err) { console.log('Error carga sucursal 9: ' + err); });
+            .catch(function(err) {
+                console.log('Error carga sucursal 9: ' + err);
+                var cont = document.getElementById('contenedorPedidos9');
+                if (cont) {
+                    cont.innerHTML = '<div class="alert alert-warning m-2" role="alert">No se pudieron cargar los pedidos online. <button type="button" class="btn btn-sm btn-outline-dark ms-2" onclick="cargarPedidosSucursal9(true)">Reintentar</button></div>';
+                }
+            })
+            .finally(function() { clearTimeout(timeoutId); });
     }
 
     // Modal de Pedido Web (para Ventas Pendientes y Sucursal 9)
