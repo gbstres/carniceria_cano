@@ -137,6 +137,7 @@ if (isset($_POST['id_categoria'])) {
                                         <th>Precio C</th>
                                         <th>Cantidad</th>
                                         <th>Imp C</th>
+                                        <th>T. V.</th>
                                     </tr>
                                 </thead>
                                 <?php
@@ -151,6 +152,7 @@ if (isset($_POST['id_categoria'])) {
                                     $renglon = $renglon + 1;
                                     //$sqlcatalogo = mysqli_fetch_assoc(mysqli_query($link, "SELECT * FROM cc_catalogos where nombre_clave = 'ROL' and id_clave =" . $rowp['rol']));
                                     $producto = mysqli_fetch_assoc(mysqli_query($link, "SELECT * FROM cc_productos where id_sucursal = '$id_sucursal' and codigo =" . $rowc['codigo']));
+                                    $total_id = mysqli_fetch_assoc(mysqli_query($link, "SELECT sum(round(cantidad * precio_compra,2)) total_id FROM cc_compras WHERE id_sucursal = $id_sucursal and id_compra = " . $rowc['id_compra'] . " and estatus not in (2)"));
                                     $proveedor = mysqli_fetch_assoc(mysqli_query($link, "SELECT * FROM cc_proveedores where id_sucursal = '$id_sucursal' and id_proveedor =" . $rowc['id_proveedor']));
                                     if ($id_categoria == '0' or ($producto['id_categoria'] == $id_categoria)) {
                                         if (empty($proveedor)) {
@@ -182,6 +184,7 @@ if (isset($_POST['id_categoria'])) {
                                         <td>' . $rowc['precio_compra'] . '</td>
                                         <td>' . $rowc['cantidad'] . '</td>
                                         <td>' . $importeC . '</td>
+                                        <td>' . $total_id['total_id'] . '</td>
                                     </tr>
                                         ';
                                     }
@@ -189,6 +192,7 @@ if (isset($_POST['id_categoria'])) {
                                 ?>  
                                 <tfoot>
                                     <tr>
+                                        <th></th>
                                         <th></th>
                                         <th></th>
                                         <th></th>
@@ -252,7 +256,7 @@ if (isset($_POST['id_categoria'])) {
                                                     if (tienePermiso('ver')) {
                                                     echo '
                                                     var api = this.api();
-                                                    var columnasASumar = [7, 8];
+                                                    var columnasASumar = [7, 8, 9];
 
                                                     function calcularTotales(columnas) {
                                                         var totals = columnas.map(function () { return 0; });
@@ -280,6 +284,7 @@ if (isset($_POST['id_categoria'])) {
                                                     $(api.column(4).footer()).html(\'Total de compra\');
                                                     $(api.table().column(7).footer()).html(resultados[0].toFixed(2));
                                                     $(api.table().column(8).footer()).html(resultados[1].toFixed(2));
+                                                    $(api.table().column(9).footer()).html(resultados[2].toFixed(2));
                                                     ';
                                                     }
                                                 ?>
