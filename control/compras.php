@@ -928,14 +928,6 @@ if (isset($_GET['id_compra'])) {
                                                 // Si hay errores, no hacer nada
                                                 event.stopPropagation();
                                             } else {
-                                                var tipo_pago_sel = obtenerValorSeleccionado();
-                                                var pago_val = parseFloat($("#pago_v").val()) || 0;
-                                                var prov_val = $("#id_proveedor").val();
-                                                if (tipo_pago_sel == 1 && pago_val === 0 && (!prov_val || prov_val == '0')) {
-                                                    alert('Para registrar una compra no pagada (Efectivo = 0), debe agregar un proveedor a la compra.');
-                                                    event.stopPropagation();
-                                                    return false;
-                                                }
                                                 guarda_compra();// Llama a la función JavaScript para agregar a la tabla
                                                 $('#Modalcompra').modal('hide');
                                             }

@@ -25,7 +25,7 @@ $id_usuario = $_SESSION["id"];
 $body = "";
 $title = "";
 $id_compra = $_POST['id_compra'];
-$id_proveedor = $_POST['id_proveedor'];
+$id_proveedor = (int) ($_POST['id_proveedor'] ?? 0);
 
 function asegurarSaldoProveedorCompra($link, $id_sucursal, $id_proveedor, $id_usuario, $fecha, $hora) {
     $id_sucursal = (int) $id_sucursal;
