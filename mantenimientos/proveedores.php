@@ -86,9 +86,13 @@ if (isset($_POST['agregar'])) {
             mysqli_rollback($link);
         }
         $title = 'No agregado';
-        $body = $e instanceof mysqli_sql_exception && $e->getCode() === 1062
-            ? 'Ya existe un registro con un valor único duplicado. Revisa los datos del proveedor.'
-            : 'No se pudo agregar el proveedor. Intenta nuevamente.';
+        if ($e instanceof mysqli_sql_exception && $e->getCode() === 1062) {
+            $body = strpos($e->getMessage(), 'cc_proveedores_index_1') !== false
+                ? 'El índice cc_proveedores_index_1 está bloqueando el alta en esta base. Revisa y aplica db/fix_proveedores_indice.sql.'
+                : 'Ya existe un registro con un valor único duplicado. Revisa los datos del proveedor.';
+        } else {
+            $body = 'No se pudo agregar el proveedor. Intenta nuevamente.';
+        }
         error_log('Error al agregar proveedor: ' . $e->getMessage());
     } finally {
         if ($bloqueado) {

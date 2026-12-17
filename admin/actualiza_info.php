@@ -147,9 +147,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $sqltabla = mysqli_query($link2, $cad1);
             if (!$sqltabla) continue;
 
+            // El origen puede tener menos columnas que la tabla local.
+            $columnasOrigen = array_map(fn($campo) => $campo->name, mysqli_fetch_fields($sqltabla));
+            if (array_diff($llaves, $columnasOrigen)) {
+                throw new Exception("La tabla de origen $tabla no contiene todas las columnas de su llave primaria.");
+            }
+            $columnas = array_values(array_intersect($columnas, $columnasOrigen));
+            $columnasActualizar = array_values(array_intersect($columnasActualizar, $columnasOrigen));
+            if ($columnasConfiguradas && empty($columnasActualizar)) {
+                throw new Exception("Las columnas seleccionadas para $tabla no existen en el origen.");
+            }
+
             // UPSERT armado
             $colList = implode(",", array_map(fn($c) => "`$c`", $columnas));
             $updateList = implode(",", array_map(fn($c) => "`$c`=VALUES(`$c`)", $columnasActualizar));
+            if ($updateList === '') {
+                $llave = $llaves[0];
+                $updateList = "`$llave`=`$llave`";
+            }
 
             while ($rows = mysqli_fetch_assoc($sqltabla)) {
 
@@ -173,8 +188,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                           VALUES (" . implode(",", $vals) . ")
                           ON DUPLICATE KEY UPDATE $updateList";
 
-                if (!mysqli_query($link, $sqlUp)) {
-                    throw new Exception("Error insert/upsert en $tabla: " . mysqli_error($link));
+                try {
+                    if (!mysqli_query($link, $sqlUp)) {
+                        throw new Exception("Error insert/upsert en $tabla: " . mysqli_error($link));
+                    }
+                } catch (mysqli_sql_exception $e) {
+                    throw new Exception("Error insert/upsert en $tabla: " . $e->getMessage(), 0, $e);
                 }
             }
 

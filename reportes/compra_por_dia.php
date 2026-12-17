@@ -228,11 +228,18 @@ function recalcula_almacen_categoria($link, $id_sucursal, $id_categoria, $cantid
 
                                     $renglon = $renglon + 1;
                                     //$sqlcatalogo = mysqli_fetch_assoc(mysqli_query($link, "SELECT * FROM cc_catalogos where nombre_clave = 'ROL' and id_clave =" . $rowp['rol']));
-                                    $producto = mysqli_fetch_assoc(mysqli_query($link, "SELECT * FROM cc_productos where id_sucursal = '$id_sucursal' and codigo =" . $rowc['codigo']));
-                                    if ($id_categoria == '0' or ($producto['id_categoria'] == $id_categoria)) {
+                                    $codigoSql = mysqli_real_escape_string($link, (string) $rowc['codigo']);
+                                    $producto = mysqli_fetch_assoc(mysqli_query($link, "SELECT * FROM cc_productos where id_sucursal = '$id_sucursal' and codigo = '$codigoSql'"));
+                                    $categoriaProducto = $producto['id_categoria'] ?? null;
+                                    if ($id_categoria == '0' or ($categoriaProducto !== null && $categoriaProducto == $id_categoria)) {
                                         $proveedor = mysqli_fetch_assoc(mysqli_query($link, "SELECT * FROM cc_proveedores where id_sucursal = '$id_sucursal' and id_proveedor =" . $rowc['id_proveedor']));
                                         $total_id = mysqli_fetch_assoc(mysqli_query($link, "SELECT sum(round(cantidad * precio_compra,2)) total_id FROM cc_compras WHERE id_sucursal = $id_sucursal  and id_compra = " . $rowc['id_compra'] . " and estatus not in (2)"));
-                                        $categoria = mysqli_fetch_assoc(mysqli_query($link, "SELECT * FROM cc_categorias where id_sucursal = '$id_sucursal' and id_categoria =" . $producto['id_categoria']));
+                                        $categoria = null;
+                                        if ($categoriaProducto !== null) {
+                                            $categoria = mysqli_fetch_assoc(mysqli_query($link, "SELECT * FROM cc_categorias where id_sucursal = '$id_sucursal' and id_categoria = " . (int) $categoriaProducto));
+                                        }
+                                        $descripcionProducto = htmlspecialchars($producto['descripcion'] ?? 'Producto no encontrado', ENT_QUOTES, 'UTF-8');
+                                        $descripcionCategoria = htmlspecialchars($categoria['desc_categoria'] ?? 'Sin categoría', ENT_QUOTES, 'UTF-8');
                                         if (empty($proveedor)) {
                                             $nombre_proveedor = '';
                                         } else {
@@ -255,8 +262,8 @@ function recalcula_almacen_categoria($link, $id_sucursal, $id_categoria, $cantid
                                         <td>' . $rowc['fecha_ingreso'] . '</td>
                                         <td>' . $rowc['hora_ingreso'] . '</td>
                                         <td>' . $rowc['codigo'] . '</td>
-                                        <td>' . $producto['descripcion'] . '</td>
-                                        <td>' . $categoria['desc_categoria'] . '</td>
+                                        <td>' . $descripcionProducto . '</td>
+                                        <td>' . $descripcionCategoria . '</td>
                                         <td>' . $nombre_proveedor . '</td>
                                         <td>' . $rowc['precio_compra'] . '</td>
                                         <td>' . $rowc['cantidad'] . '</td>
