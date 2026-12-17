@@ -26,37 +26,65 @@ if (isset($_POST['fecha'])) {
 }
 
 if (isset($_POST['movimiento'])) {
-
-    $movimiento = $_POST['movimiento'];
-    $id_compra = $_POST['id_compra'];
-    $id_consecutivo = $_POST['id_consecutivo'];
-    $id_proveedor = $_POST['id_proveedor'];
+    $movimiento = (int) $_POST['movimiento'];
+    $id_compra = (int) ($_POST['id_compra'] ?? 0);
+    $id_consecutivo = (int) ($_POST['id_consecutivo'] ?? 0);
     $id_usuario_act = $_SESSION["id"];
-    $fecha_act = date('y-m-d');
+    $fecha_act = date('Y-m-d');
     $hora_act = date('H:i:s');
 
-    $update1 = mysqli_query($link, "UPDATE cc_compras SET "
-                    . "estatus='$movimiento', "
-                    . "fecha_act='$fecha_act', hora_act='$hora_act', id_usuario_act='$id_usuario_act' "
-                    . "WHERE id_sucursal='$id_sucursal' and id_compra = '$id_compra' and id_consecutivo = '$id_consecutivo' and estatus <> '$movimiento'")
-            or die(mysqli_error($link));
-    if ($update1 && mysqli_affected_rows($link) > 0) {
-        if ($id_proveedor != 0) {
-            $row_importe = mysqli_fetch_assoc(mysqli_query($link, "SELECT sum(cantidad * precio_compra) as 'importe' FROM `cc_compras` WHERE id_sucursal = '$id_sucursal' and id_compra = $id_compra and id_consecutivo = '$id_consecutivo'"));
-            $importe = $row_importe['importe'];
-            if ($movimiento == 2) {
-                $importe = $importe * -1;
-            }
-            recalcula($link, $id_sucursal, $importe, $id_proveedor, $fecha_act, $hora_act, $id_usuario_act);
+    $enTransaccion = false;
+    try {
+        if (!in_array($movimiento, [0, 2], true) || $id_compra <= 0 || $id_consecutivo <= 0) {
+            throw new RuntimeException('Movimiento de compra inválido.');
         }
-        recalcula_almacen_compra($link, $id_sucursal, $id_compra, $id_consecutivo, $fecha_act, $hora_act, $id_usuario_act);
-    } else {
-        echo '<div class="alert alert-danger alert-dismissable"><button type="button" class="close" data-dismiss="alert" aria-hidden="true">&times;</button>Error, no se pudo guardar el producto.</div>';
+        mysqli_begin_transaction($link);
+        $enTransaccion = true;
+        $compra = mysqli_fetch_assoc(mysqli_query($link, "SELECT id_proveedor, pagado FROM cc_det_compras WHERE id_sucursal = '$id_sucursal' AND id_compra = $id_compra FOR UPDATE"));
+        if (!$compra) {
+            throw new RuntimeException('No se encontró la compra.');
+        }
+        $id_proveedor = (int) $compra['id_proveedor'];
+        $update1 = mysqli_query($link, "UPDATE cc_compras SET "
+                . "estatus='$movimiento', "
+                . "fecha_act='$fecha_act', hora_act='$hora_act', id_usuario_act='$id_usuario_act' "
+                . "WHERE id_sucursal='$id_sucursal' and id_compra = '$id_compra' and id_consecutivo = '$id_consecutivo' and estatus <> '$movimiento'");
+        if ($update1 && mysqli_affected_rows($link) > 0) {
+            if ($id_proveedor > 0 && (int) $compra['pagado'] === 0) {
+                $row_importe = mysqli_fetch_assoc(mysqli_query($link, "SELECT sum(cantidad * precio_compra) as 'importe' FROM `cc_compras` WHERE id_sucursal = '$id_sucursal' and id_compra = $id_compra and id_consecutivo = '$id_consecutivo'"));
+                $importe = (float) ($row_importe['importe'] ?? 0);
+                if ($movimiento == 2) {
+                    $importe = $importe * -1;
+                }
+                recalcula($link, $id_sucursal, $importe, $id_proveedor, $fecha_act, $hora_act, $id_usuario_act);
+            }
+            recalcula_almacen_compra($link, $id_sucursal, $id_compra, $id_consecutivo, $fecha_act, $hora_act, $id_usuario_act);
+            cc_sync_enqueue($link, (int) $id_sucursal, 'compra', 'upsert', [
+                'id_compra' => $id_compra,
+                'id_consecutivo' => $id_consecutivo,
+            ], ['tabla' => 'cc_compras', 'motivo' => $movimiento == 2 ? 'cancelacion_partida' : 'reactivacion_partida']);
+            mysqli_commit($link);
+            $enTransaccion = false;
+        } else {
+            throw new RuntimeException('La partida ya tiene ese estado o no existe.');
+        }
+    } catch (Throwable $e) {
+        if ($enTransaccion) {
+            mysqli_rollback($link);
+        }
+        error_log('Error al cambiar estado de compra: ' . $e->getMessage());
+        echo '<div class="alert alert-danger">No se pudo cambiar el estado de la partida. Revisa el registro de errores.</div>';
     }
 }
 
 function recalcula($link, $id_sucursal, $importe, $id_proveedor, $fecha_act, $hora_act, $id_usuario_act) {
-    mysqli_query($link, "UPDATE cc_saldos_proveedors SET efectivo_hoy = efectivo_hoy + $importe, fecha_act='$fecha_act', hora_act='$hora_act', id_usuario_act= $id_usuario_act WHERE id_sucursal= $id_sucursal and id_proveedor = $id_proveedor");
+    mysqli_query($link, "UPDATE cc_saldos_proveedores SET efectivo_hoy = efectivo_hoy + $importe, fecha_act='$fecha_act', hora_act='$hora_act', id_usuario_act= $id_usuario_act WHERE id_sucursal= $id_sucursal and id_proveedor = $id_proveedor");
+    if ($importe != 0 && mysqli_affected_rows($link) === 0) {
+        throw new RuntimeException('No se encontró el saldo del proveedor en esta sucursal.');
+    }
+    cc_sync_enqueue($link, (int) $id_sucursal, 'saldo_proveedor', 'upsert', [
+        'id_proveedor' => (int) $id_proveedor,
+    ], ['tabla' => 'cc_saldos_proveedores', 'motivo' => 'movimiento_compra']);
 }
 
 function recalcula_almacen_compra($link, $id_sucursal, $id_compra, $id_consecutivo, $fecha_act, $hora_act, $id_usuario_act) {
