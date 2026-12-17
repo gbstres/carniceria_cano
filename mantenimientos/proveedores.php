@@ -46,45 +46,53 @@ function asegurarSaldoProveedor(mysqli $link, int $idSucursal, int $idProveedor,
 }
 
 if (isset($_POST['agregar'])) {
+    $nombre_proveedor = mb_strtoupper(trim($_POST['nombre_proveedor'] ?? ''));
+    $credito = (float) ($_POST['credito'] ?? 0);
+    $clave_cliente = mb_strtoupper(trim($_POST['clave_cliente'] ?? ''));
+    $activo = isset($_POST['activo']) ? 1 : 0;
+    $bloqueado = false;
+    $enTransaccion = false;
 
-    $rowproveedor = mysqli_fetch_assoc(mysqli_query($link, "SELECT max(id_proveedor) as id_proveedor FROM `cc_proveedores` WHERE id_sucursal = '$id_sucursal'"));
-    $id_proveedor = $rowproveedor['id_proveedor'];
-    if ($id_proveedor == null) {
-        $id_proveedor = 1;
-    } else {
-        $id_proveedor = $id_proveedor + 1;
-    }
-
-    $sql = "INSERT INTO cc_proveedores (id_sucursal, id_proveedor, nombre_proveedor, credito, clave_cliente, activo, id_usuario, fecha_ingreso, hora_ingreso) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
-    if ($stmt = mysqli_prepare($link, $sql)) {
-        // Bind variables to the prepared statement as parameters
+    try {
+        // El consecutivo es independiente para cada sucursal.
+        $nombreBloqueo = 'cc_proveedores_consecutivo_' . (int) $id_sucursal;
+        $resultado = mysqli_query($link, "SELECT GET_LOCK('$nombreBloqueo', 10) AS obtenido");
+        $bloqueado = (int) mysqli_fetch_assoc($resultado)['obtenido'] === 1;
+        if (!$bloqueado) {
+            throw new RuntimeException('No se pudo reservar el consecutivo.');
+        }
+        mysqli_begin_transaction($link);
+        $enTransaccion = true;
+        $resultado = mysqli_query($link, "SELECT COALESCE(MAX(id_proveedor), 0) + 1 AS siguiente FROM cc_proveedores WHERE id_sucursal = " . (int) $id_sucursal);
+        $id_proveedor = (int) mysqli_fetch_assoc($resultado)['siguiente'];
+        $sql = "INSERT INTO cc_proveedores (id_sucursal, id_proveedor, nombre_proveedor, credito, clave_cliente, activo, id_usuario, fecha_ingreso, hora_ingreso) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        $stmt = mysqli_prepare($link, $sql);
         mysqli_stmt_bind_param($stmt, "iisdsiiss", $id_sucursal, $id_proveedor, $nombre_proveedor, $credito, $clave_cliente, $activo, $id_usuario, $fecha_ingreso, $hora_ingreso);
-        $nombre_proveedor = mb_strtoupper(trim($_POST["nombre_proveedor"]));
-        $credito = is_float(trim($_POST["credito"])) ? 0 : trim($_POST["credito"]);
-        $activo = isset($_POST['activo']) ? 1 : 0;
-        $fecha_ingreso = date('y-m-d');
-        $hora_ingreso = date('H:i:s');
-        $id_usuario = $_SESSION["id"];
-        $clave_cliente = mb_strtoupper(trim($_POST["clave_cliente"]));
-        $efectivo_hoy = $efectivo_ayer = $efectivo_mes = 0;
-        $sql2 = "INSERT INTO cc_saldos_proveedores (id_sucursal, id_proveedor, efectivo_hoy, efectivo_ayer, efectivo_mes, id_usuario, fecha_ingreso, hora_ingreso) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-        $stmt2 = mysqli_prepare($link, $sql2);
-        mysqli_stmt_bind_param($stmt2, "iidddiss", $id_sucursal, $id_proveedor, $efectivo_hoy, $efectivo_ayer, $efectivo_mes, $id_usuario, $fecha_ingreso, $hora_ingreso);
-        $estatus = 0;
-        $pagado = 0;
-        if (mysqli_stmt_execute($stmt)) {
-            asegurarSaldoProveedor($link, $id_sucursal, $id_proveedor, $id_usuario, $fecha_ingreso, $hora_ingreso);
-            cc_sync_enqueue($link, $id_sucursal, 'proveedor', 'upsert', [
-                'id_proveedor' => (int) $id_proveedor,
-            ], [
-                'tabla' => 'cc_proveedores',
-                'clave_cliente' => (string) $clave_cliente,
-            ]);
-            $body = 'Proveedor ' . $nombre_proveedor . ' agregado correctamente.';
-            $title = 'Agregado';
-        } else {
-            $body = 'Proveedor ' . $nombre_proveedor . ' eliminado correctamente.';
-            $title = 'No agregado';
+        mysqli_stmt_execute($stmt);
+        mysqli_stmt_close($stmt);
+        asegurarSaldoProveedor($link, $id_sucursal, $id_proveedor, $id_usuario, $fecha_ingreso, $hora_ingreso);
+        cc_sync_enqueue($link, $id_sucursal, 'proveedor', 'upsert', [
+            'id_proveedor' => $id_proveedor,
+        ], [
+            'tabla' => 'cc_proveedores',
+            'clave_cliente' => $clave_cliente,
+        ]);
+        mysqli_commit($link);
+        $enTransaccion = false;
+        $body = 'Proveedor ' . $nombre_proveedor . ' agregado correctamente.';
+        $title = 'Agregado';
+    } catch (Throwable $e) {
+        if ($enTransaccion) {
+            mysqli_rollback($link);
+        }
+        $title = 'No agregado';
+        $body = $e instanceof mysqli_sql_exception && $e->getCode() === 1062
+            ? 'Ya existe un registro con un valor único duplicado. Revisa los datos del proveedor.'
+            : 'No se pudo agregar el proveedor. Intenta nuevamente.';
+        error_log('Error al agregar proveedor: ' . $e->getMessage());
+    } finally {
+        if ($bloqueado) {
+            mysqli_query($link, "SELECT RELEASE_LOCK('$nombreBloqueo')");
         }
     }
 }
