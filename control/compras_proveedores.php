@@ -285,13 +285,12 @@ if (mysqli_num_rows($resultSaldo) == 0) {
                                         <th>Cantidad</th>
                                         <th>Importe</th>
                                         <th>T. C.</th>
-                                        <th>Pago</th>
                                         <th>...</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                 <?php
-                                $sqlcompras = mysqli_query($link, "SELECT a.id_compra, a.fecha_ingreso, a.hora_ingreso, a.pagado, a.tipo_pago, b.codigo, b.estatus, b.precio_compra, b.cantidad, "
+                                $sqlcompras = mysqli_query($link, "SELECT a.id_compra, a.fecha_ingreso, a.hora_ingreso, b.codigo, b.estatus, b.precio_compra, b.cantidad, "
                                         . "round(b.precio_compra * b.cantidad, 2) as importe, b.id_consecutivo "
                                         . "FROM cc_det_compras as a inner join cc_compras as b on a.id_sucursal = b.id_sucursal and a.id_compra = b.id_compra "
                                         . "WHERE a.id_sucursal = '$id_sucursal' and a.id_proveedor = $id_proveedor and a.fecha_ingreso between '$fecha1' and '$fecha2'"
@@ -312,10 +311,6 @@ if (mysqli_num_rows($resultSaldo) == 0) {
                                         $importe = $rowc['importe'];
                                     }
 
-                                    $pagoBadge = ((int)$rowc['pagado'] === 1)
-                                        ? '<span class="badge bg-success">PAGADA</span>'
-                                        : '<span class="badge bg-warning text-dark">PENDIENTE</span>';
-
                                     echo '
                                     <tr id="' . $rowc['id_compra'] . ',' . $rowc['id_consecutivo'] . '">
                                         <td class="id_compra">' . $rowc['id_compra'] . '</td>
@@ -328,7 +323,6 @@ if (mysqli_num_rows($resultSaldo) == 0) {
                                         <td>' . $rowc['cantidad'] . '</td>
                                         <td>' . $importe . '</td>
                                         <td>' . ($total_id['total_id'] ?? 0) . '</td>
-                                        <td align="center">' . $pagoBadge . '</td>
                                         <td align="center">
                                         <a href="javascript:compras(' . $rowc['id_compra'] . ')" title="Editar compra"><img class="imga p-1" src="../img/icons/pencil-square.svg"></a>';
                                     if ($rowc['estatus'] == 2) {
@@ -353,7 +347,6 @@ if (mysqli_num_rows($resultSaldo) == 0) {
                                         <th></th>
                                         <th></th>
                                         <th id="total_compra"></th>
-                                        <th></th>
                                         <th></th>
                                         <th></th>
                                     </tr>
